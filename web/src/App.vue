@@ -192,7 +192,7 @@ async function login(){
   busy.value = true
   loginStage.value = 'scan'
   try {
-    const result = await api('auth/login', 'POST', { username: username.value, password: password.value, code: totpRequired.value ? code.value : '' })
+    const result = await api('auth/login','POST', { username: username.value, password: password.value, code: totpRequired.value ? code.value : '' })
     if (result.totp_required) {
       totpRequired.value = true
       loginStage.value = 'idle'
