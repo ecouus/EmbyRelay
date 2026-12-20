@@ -271,45 +271,9 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
 <template>
 <n-config-provider class="app-frame" :theme="dark?darkTheme:null" :theme-overrides="theme" :locale="zhCN" :date-locale="dateZhCN">
   <UserPortal v-if="portalMode" @theme="dark=!dark" @logout="portalMode=false;resetLogin()" />
-  <main v-else-if="!ready || !me" class="v-login-wrap">
-    <div class="v-login-room" aria-hidden="true">
-      <div class="v-room-racks">
-        <div v-for="ri in 7" :key="ri" class="v-room-rack">
-          <div v-for="ui in 14" :key="ui" class="v-room-unit" :class="{u2: (ri+ui)%5===0, blank: (ri*3+ui)%7===0}">
-            <i v-if="(ri*3+ui)%7!==0" class="v-room-led" :class="[(ri+ui)%6===0?'amber':'green', {blink: (ri*2+ui)%4===0}]" :style="{'--d': (2.4 + ((ri+ui)%4)*0.9)+'s'}"></i>
-          </div>
-        </div>
-      </div>
-    </div>
-    <button type="button" class="v-login-theme" @click="dark=!dark" :aria-label="dark?'切换明亮模式':'切换暗色模式'">{{dark?'☀ 明亮':'☾ 暗色'}}</button>
-    <form class="v-login-card" :inert="!ready" :aria-busy="!ready || busy" @submit.prevent="login">
-      <div class="v-login-brand">
-        <div class="v-login-mark"><BrandLogo /></div>
-        <div>
-          <div class="v-login-name">EmbyRelay</div>
-          <div class="v-login-sub">自托管媒体中转控制台</div>
-        </div>
-      </div>
-      <Transition name="feedback"><n-alert v-if="error" type="error" :show-icon="false">{{error}}</n-alert></Transition>
-      <Transition name="feedback"><n-alert v-if="notice" type="success" :show-icon="false">{{notice}}</n-alert></Transition>
-      <template v-if="!totpRequired">
-        <div class="v-login-field">
-          <label class="v-login-label">账号</label>
-          <n-input v-model:value="username" size="large" autocomplete="username" placeholder="输入管理员或订阅用户名" />
-        </div>
-        <div class="v-login-field">
-          <label class="v-login-label">密码</label>
-          <n-input v-model:value="password" size="large" type="password" show-password-on="click" autocomplete="current-password" placeholder="输入密码" />
-        </div>
-      </template>
-      <div v-else class="v-login-field">
-        <label class="v-login-label">两步验证码 <small>输入认证器 6 位动态码</small></label>
-        <n-input v-model:value="code" size="large" autocomplete="one-time-code" placeholder="000000" maxlength="6" />
-      </div>
-      <button type="submit" class="v-login-btn" :disabled="!ready || busy">{{busy?'验证中...':(totpRequired?'验证并登录':'登 录')}}</button>
-      <n-button v-if="totpRequired" :disabled="busy" @click="resetLogin" block quaternary size="small">返回账号密码登录</n-button>
-      <div class="v-login-foot"><span>管理员与订阅用户统一入口</span><GithubLink /></div>
-    </form>
+  <main v-else-if="!ready || !me" class="login-screen"><n-button class="login-theme" @click="dark=!dark" :aria-label="dark?'切换明亮模式':'切换暗色模式'">{{dark?'☀ 明亮':'☾ 暗色'}}</n-button>
+    <div class="login-story"><div class="brand"><BrandLogo /> EmbyRelay</div><div><div class="eyebrow">YOUR MEDIA. YOUR NETWORK.</div><h1><span class="story-line">每一段播放，</span><span class="story-line">都有可靠的连接。</span></h1><p>管理 Emby 源站、连接中转节点，<br>让你的媒体服务始终井然有序。</p><div class="network-art"><i></i><span>EMBY</span><b>⟷</b><span class="art-center">RELAY</span><b>⟷</b><span>YOU</span></div></div><small class="login-caption"><span>自托管 · 私有网络 · 安全传输</span><GithubLink /></small></div>
+    <form class="login-form" :inert="!ready" :aria-busy="!ready || busy" @submit.prevent="login"><div class="eyebrow">WELCOME TO EMBYRELAY</div><h2>欢迎回来</h2><p>输入账号密码，进入你的工作空间。</p><Transition name="feedback"><n-alert v-if="error" type="error" :show-icon="false">{{error}}</n-alert></Transition><Transition name="feedback"><n-alert v-if="notice" type="success" :show-icon="false">{{notice}}</n-alert></Transition><template v-if="!totpRequired"><label>用户名<n-input v-model:value="username" autocomplete="username" placeholder="输入用户名" /></label><label>密码<n-input v-model:value="password" type="password" show-password-on="click" autocomplete="current-password" placeholder="输入账户密码" /></label></template><label v-else>动态验证码 <small>账户已开启两步验证，请输入认证器中的验证码</small><n-input v-model:value="code" autocomplete="one-time-code" placeholder="6 位验证码" maxlength="6" /></label><n-button attr-type="submit" type="primary" size="large" block :loading="busy || !ready" :disabled="!ready">{{totpRequired?'验证并登录 →':'登录 →'}}</n-button><n-button v-if="totpRequired" :disabled="busy" @click="resetLogin" block quaternary>返回账号密码登录</n-button><small class="login-foot">管理员管理服务，订阅用户查看额度与播放器配置。</small></form>
   </main>
   <div v-else class="shell">
     <aside class="sidebar"><div class="brand"><BrandLogo /> EmbyRelay</div><div class="nav-caption">工作空间</div><nav><button v-for="n in visibleNavGroups" :key="n.id" :class="{selected:currentGroup?.id===n.id}" @click="page=n.id;mobileNav=false" :aria-current="currentGroup?.id===n.id?'page':undefined"><UiIcon :name="n.id" />{{n.label}}<i v-if="currentGroup?.id===n.id">•</i></button></nav><div class="sidebar-bottom"><span class="status-dot"></span> 控制平面在线 <small>配置 v{{overview.version}}</small></div><div class="profile"><div class="avatar">{{me.username.slice(0,1).toUpperCase()}}</div><div class="profile-info"><b>{{me.username}}</b><small>{{admin?'管理员':'只读操作员'}}</small></div><button class="logout-button" title="退出登录" aria-label="退出登录" @click="logout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H5v14h4M14 8l4 4-4 4M9 12h9" /></svg></button></div></aside>
