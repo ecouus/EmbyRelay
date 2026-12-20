@@ -129,7 +129,7 @@ func (a *App) userSources(w http.ResponseWriter, r *http.Request, user User) {
 				if key.EncryptedSecret != "" {
 					secret, err := a.unseal(key.EncryptedSecret)
 					if err == nil && secret != "" {
-						addr.Path = "/r/" + route.Alias + "/" + secret + "/"
+						addr.Path = "/acc/" + route.Alias + "/" + secret + "/"
 					} else {
 						addr.UnavailableReason = "访问地址无法解密"
 					}

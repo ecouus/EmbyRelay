@@ -257,7 +257,7 @@ func TestPlaybackAccountingRewriteAndRevocation(t *testing.T) {
 	route, key := configured(t, a, c, up.URL)
 	gw := httptest.NewServer(a)
 	defer gw.Close()
-	path := "/r/test/" + key + "/Items/1/PlaybackInfo"
+	path := "/acc/test/" + key + "/Items/1/PlaybackInfo"
 	req, _ := http.NewRequest("GET", gw.URL+path, nil)
 	req.Header.Set("Referer", gw.URL+path)
 	resp, e := http.DefaultClient.Do(req)
@@ -266,7 +266,7 @@ func TestPlaybackAccountingRewriteAndRevocation(t *testing.T) {
 	}
 	body, e := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if e != nil || resp.StatusCode != 200 || !strings.Contains(string(body), "/r/test/"+key+"/Videos/1/stream") {
+	if e != nil || resp.StatusCode != 200 || !strings.Contains(string(body), "/acc/test/"+key+"/Videos/1/stream") {
 		t.Fatalf("bad rewrite %d %s %v", resp.StatusCode, body, e)
 	}
 	traffic, _ := a.Store.Traffic()
@@ -312,7 +312,7 @@ func TestWebSocketUpgradeAndCancellation(t *testing.T) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
-	fmt.Fprintf(conn, "GET /r/test/%s/socket HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", key, u.Host)
+	fmt.Fprintf(conn, "GET /acc/test/%s/socket HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", key, u.Host)
 	reader := bufio.NewReader(conn)
 	resp, e := http.ReadResponse(reader, nil)
 	if e != nil || resp.StatusCode != 101 {
@@ -530,7 +530,7 @@ func TestExpiredKeyAndCookieIsolation(t *testing.T) {
 	}))
 	defer up.Close()
 	_, key := configured(t, a, c, up.URL)
-	req := httptest.NewRequest("GET", "/r/test/"+key+"/Items", nil)
+	req := httptest.NewRequest("GET", "/acc/test/"+key+"/Items", nil)
 	req.AddCookie(c)
 	req.AddCookie(&http.Cookie{Name: "emby", Value: "valid"})
 	resp := httptest.NewRecorder()
@@ -542,7 +542,7 @@ func TestExpiredKeyAndCookieIsolation(t *testing.T) {
 	keys[0].ExpiresAt = time.Now().Add(-time.Second).Unix()
 	a.Store.put("key", keys[0].ID, keys[0], "test")
 	a.Reload()
-	resp = call(t, a, nil, "GET", "/r/test/"+key+"/Items", nil)
+	resp = call(t, a, nil, "GET", "/acc/test/"+key+"/Items", nil)
 	if resp.Code != 401 {
 		t.Fatal("expired key accepted")
 	}

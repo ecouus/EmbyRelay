@@ -279,7 +279,7 @@ func (a *App) Apply(s Snapshot) error {
 func (a *App) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if strings.HasPrefix(r.URL.Path, "/r/") {
+	if strings.HasPrefix(r.URL.Path, "/acc/") {
 		w.Header().Set("Content-Security-Policy", proxy.PlaybackCSP)
 		a.play(w, r)
 		return
@@ -412,6 +412,29 @@ func (a *App) admin(w http.ResponseWriter, r *http.Request, user User) {
 		a.routes(w, r, user, id, parts)
 	case resource == "access-keys" && r.Method == "DELETE":
 		a.mutate(w, func() error { return a.Store.remove("key", id, user.ID) })
+	case resource == "access-keys" && r.Method == "PATCH":
+		if user.Role != "admin" {
+			apiError(w, 403, "administrator role required")
+			return
+		}
+		var in struct {
+			Note string `json:"note"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		key, e := get[Key](a.Store, "key", id)
+		if e != nil {
+			apiError(w, 404, "access key not found")
+			return
+		}
+		note := strings.TrimSpace(in.Note)
+		if len([]rune(note)) > 120 {
+			apiError(w, 400, "note too long")
+			return
+		}
+		key.Note = note
+		a.mutate(w, func() error { return a.Store.put("key", key.ID, key, user.ID) })
 	case resource == "users":
 		a.users(w, r, user, id)
 	case resource == "relays":
@@ -613,7 +636,8 @@ func (a *App) routes(w http.ResponseWriter, r *http.Request, u User, id string, 
 		}
 		if r.Method == "POST" {
 			var in struct {
-				ExpiresAt int64 `json:"expires_at"`
+				ExpiresAt int64  `json:"expires_at"`
+				Note      string `json:"note"`
 			}
 			if !decode(w, r, &in) {
 				return
@@ -622,8 +646,13 @@ func (a *App) routes(w http.ResponseWriter, r *http.Request, u User, id string, 
 				apiError(w, 400, "expiry must be in the future")
 				return
 			}
-			secret := ID()
-			key := Key{ID: ID(), RouteID: id, AccountID: route.OwnerAccountID, Hash: Hash(secret), Enabled: true, ExpiresAt: in.ExpiresAt}
+			note := strings.TrimSpace(in.Note)
+			if len([]rune(note)) > 120 {
+				apiError(w, 400, "note too long")
+				return
+			}
+			secret := ShortKey()
+			key := Key{ID: ID(), RouteID: id, AccountID: route.OwnerAccountID, Note: note, Hash: Hash(secret), Enabled: true, ExpiresAt: in.ExpiresAt}
 			encrypted, err := a.seal(secret)
 			if err != nil {
 				apiError(w, 500, "key encryption failed")
@@ -640,7 +669,7 @@ func (a *App) routes(w http.ResponseWriter, r *http.Request, u User, id string, 
 				apiError(w, 500, "reload failed")
 				return
 			}
-			writeJSON(w, 201, map[string]string{"id": key.ID, "access_key": secret})
+			writeJSON(w, 201, map[string]string{"id": key.ID, "access_key": secret, "note": key.Note})
 			return
 		}
 	}
@@ -678,6 +707,11 @@ func (a *App) routes(w http.ResponseWriter, r *http.Request, u User, id string, 
 	}
 	if !aliasPattern.MatchString(v.Alias) || v.RateBPS < 0 || v.DailyQuota < 0 || v.MaxConcurrent < 1 || v.MaxConcurrent > 10000 {
 		apiError(w, 400, "invalid alias, limits or concurrency")
+		return
+	}
+	v.Note = strings.TrimSpace(v.Note)
+	if len([]rune(v.Note)) > 120 {
+		apiError(w, 400, "route note too long")
 		return
 	}
 	source, e := get[Upstream](a.Store, "upstream", v.UpstreamID)

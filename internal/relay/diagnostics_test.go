@@ -79,7 +79,7 @@ func TestSignedDiagnosticUploadRetryAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := control.Diagnostic{ID: control.ID(), Status: 401, Reason: "订阅：缺少代理登录 Token", CreatedAt: time.Now().Unix(), Method: "POST", Path: "/r/test/private-key//emby/Users/AuthenticateByName?api_key=private-token", Source: "local", Details: `{"code":"missing_token","unknown_token":"private-token","upstream_path":"/r/test/private-key/Users?api_key=private-token","target":"https://user:password@example.com/path?api_key=private-token"}`}
+	d := control.Diagnostic{ID: control.ID(), Status: 401, Reason: "订阅：缺少代理登录 Token", CreatedAt: time.Now().Unix(), Method: "POST", Path: "/acc/test/private-key//emby/Users/AuthenticateByName?api_key=private-token", Source: "local", Details: `{"code":"missing_token","unknown_token":"private-token","upstream_path":"/acc/test/private-key/Users?api_key=private-token","target":"https://user:password@example.com/path?api_key=private-token"}`}
 	if err = agentStore.RecordDiagnostic(d); err != nil {
 		t.Fatal(err)
 	}

@@ -367,7 +367,7 @@ func (a *App) accessAdmin(w http.ResponseWriter, r *http.Request, user User, res
 		apiError(w, 500, "credential encryption failed")
 		return
 	}
-	secret := ID()
+	secret := ShortKey()
 	encrypted, e := a.seal(secret)
 	if e != nil {
 		apiError(w, 500, "key encryption failed")

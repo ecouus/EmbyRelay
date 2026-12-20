@@ -11,7 +11,7 @@ func TestDiagnosticsRedaction(t *testing.T) {
 	a, c := testApp(t)
 	var r *httptest.ResponseRecorder
 	for i := 0; i < 10; i++ {
-		r = call(t, a, nil, "GET", "/r/missing/private-secret?api_key=private-token", nil)
+		r = call(t, a, nil, "GET", "/acc/missing/private-secret?api_key=private-token", nil)
 	}
 	if r.Code != 404 {
 		t.Fatal(r.Code)

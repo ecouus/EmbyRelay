@@ -97,7 +97,7 @@ func subscriptionFixture(t *testing.T) (*App, *http.Cookie, AccessAccount, strin
 	var result map[string]string
 	json.Unmarshal(w.Body.Bytes(), &result)
 	cs, _ := list[AccessAccount](a.Store, "access_account")
-	return a, cookie, cs[0], "/r/sub/" + result["access_key"]
+	return a, cookie, cs[0], "/acc/sub/" + result["access_key"]
 }
 
 func TestDeleteSubscriptionAndUnusedPlan(t *testing.T) {

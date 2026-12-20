@@ -37,6 +37,7 @@ type Route struct {
 	OwnerAccountID string `json:"owner_account_id,omitempty"`
 	ID             string `json:"id"`
 	Alias          string `json:"alias"`
+	Note           string `json:"note,omitempty"`
 	UpstreamID     string `json:"upstream_id"`
 	RelayID        string `json:"relay_id"`
 	Enabled        bool   `json:"enabled"`
@@ -50,6 +51,7 @@ type Key struct {
 	AccessKey       string `json:"access_key,omitempty"`
 	ID              string `json:"id"`
 	RouteID         string `json:"route_id"`
+	Note            string `json:"note,omitempty"`
 	Hash            string `json:"hash,omitempty"`
 	ExpiresAt       int64  `json:"expires_at"`
 	Enabled         bool   `json:"enabled"`
@@ -105,6 +107,30 @@ func ID() string {
 		panic(err)
 	}
 	return hex.EncodeToString(b)
+}
+
+const shortKeyAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// ShortKey returns a 16-character cryptographically random alphanumeric key.
+func ShortKey() string {
+	const length = 16
+	const maxByte = 256 - (256 % len(shortKeyAlphabet))
+	out := make([]byte, 0, length)
+	buf := make([]byte, 32)
+	for len(out) < length {
+		if _, err := rand.Read(buf); err != nil {
+			panic(err)
+		}
+		for _, v := range buf {
+			if int(v) < maxByte {
+				out = append(out, shortKeyAlphabet[int(v)%len(shortKeyAlphabet)])
+				if len(out) == length {
+					break
+				}
+			}
+		}
+	}
+	return string(out)
 }
 func Hash(v string) string { x := sha256.Sum256([]byte(v)); return hex.EncodeToString(x[:]) }
 func Open(path string) (*Store, error) {

@@ -13,7 +13,7 @@ func TestKeyLookupByDigest(t *testing.T) {
 	defer up.Close()
 	a, c := testApp(t)
 	route, secret := configured(t, a, c, up.URL)
-	status := func(path string) int { return call(t, a, nil, "GET", "/r/test/"+path+"/System/Info", nil).Code }
+	status := func(path string) int { return call(t, a, nil, "GET", "/acc/test/"+path+"/System/Info", nil).Code }
 	if status(secret) != 200 || status("wrong-key-value") != 401 {
 		t.Fatal("baseline lookup failed")
 	}
@@ -59,7 +59,7 @@ func TestKeyLookupByDigest(t *testing.T) {
 	good.AccountID = "owner"
 	put(good)
 	reload()
-	if w := call(t, a, nil, "GET", "/r/test/"+secret+"/System/Info", nil); strings.Contains(w.Body.String(), "invalid or expired access key") {
+	if w := call(t, a, nil, "GET", "/acc/test/"+secret+"/System/Info", nil); strings.Contains(w.Body.String(), "invalid or expired access key") {
 		t.Fatal("matching account rejected")
 	}
 }

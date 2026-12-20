@@ -59,7 +59,7 @@ func diagnosticReason(r *http.Request, reason string) {
 	}
 }
 
-var accessPath = regexp.MustCompile(`(/r/[^/]+/)[^/?]+`)
+var accessPath = regexp.MustCompile(`(/acc/[^/]+/)[^/?]+`)
 
 func diagnosticPath(r *http.Request) string {
 	return accessPath.ReplaceAllString(r.URL.EscapedPath(), `${1}***`)

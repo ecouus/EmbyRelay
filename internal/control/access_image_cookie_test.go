@@ -69,7 +69,7 @@ func TestSubscriptionImageCookieAuthorization(t *testing.T) {
 	if err := a.Apply(snapshot); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest("GET", "/r/sub/different-entry-key/emby/Items/1/Images/Primary", nil)
+	r := httptest.NewRequest("GET", "/acc/sub/different-entry-key/emby/Items/1/Images/Primary", nil)
 	r.AddCookie(cookie)
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, r)

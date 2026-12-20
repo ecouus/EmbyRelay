@@ -24,7 +24,7 @@ func TestDatabaseCopyRoundTripAndResume(t *testing.T) {
 		`INSERT INTO objects VALUES('route','r','{"alias":"route","upstream_id":"up"}',1)`,
 		"INSERT INTO audit_logs VALUES(400,'u','test','r',4294967296)",
 		"INSERT INTO traffic_daily VALUES('2026-10-12','r',1099511627776,2199023255552)",
-		"INSERT INTO request_diagnostics(id,status,reason,created_at,method,path,source,details,node_id,node_name,uploaded) VALUES('node:diag',401,'missing token',4294967296,'POST','/r/route/***/Users/AuthenticateByName','local','{}','node','Relay B',1)",
+		"INSERT INTO request_diagnostics(id,status,reason,created_at,method,path,source,details,node_id,node_name,uploaded) VALUES('node:diag',401,'missing token',4294967296,'POST','/acc/route/***/Users/AuthenticateByName','local','{}','node','Relay B',1)",
 		"INSERT INTO access_usage(account_id,cycle,bytes,retired_at) VALUES('a','cycle',4398046511104,4294967296)",
 		"INSERT INTO access_leases(id,account_id,token_hash,node_id,expires_at,is_stream,charged_cycle,charged_bytes) VALUES('lease','a','hash','node',4294967296,1,'cycle',10485760)",
 		"INSERT INTO access_rate VALUES('a',9000000000000000000)",

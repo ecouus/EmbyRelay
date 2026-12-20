@@ -199,7 +199,7 @@ func (a *App) portal(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("最多添加 50 个源站")
 			}
 			route := Route{ID: ID(), Alias: "u-" + ID()[:20], UpstreamID: u.ID, OwnerAccountID: c.ID, RelayID: "auto", Enabled: true, MaxConcurrent: 1000}
-			secret := ID()
+			secret := ShortKey()
 			sealed, e := a.seal(secret)
 			if e != nil {
 				return e
@@ -292,7 +292,7 @@ func (a *App) portalSources(w http.ResponseWriter, c AccessAccount) {
 						apiError(w, 500, "地址解密失败")
 						return
 					}
-					path := "/r/" + route.Alias + "/" + secret + "/"
+					path := "/acc/" + route.Alias + "/" + secret + "/"
 					paths = append(paths, path)
 					origin, label := subscriptionAddressEntry(route, byNode, configVersion, now)
 					connections = append(connections, UserSourceAddress{RouteID: route.ID, RouteAlias: route.Alias, Path: path, Origin: origin, NodeID: route.RelayID, EntryLabel: label, Available: true})

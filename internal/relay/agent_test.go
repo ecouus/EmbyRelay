@@ -82,7 +82,7 @@ func TestAgentEnrollmentSyncOfflineAndQuota(t *testing.T) {
 	defer gateway.Close()
 	play := func() int {
 		t.Helper()
-		resp, e := http.Get(gateway.URL + "/r/test/" + key["access_key"] + "/Videos/1/stream")
+		resp, e := http.Get(gateway.URL + "/acc/test/" + key["access_key"] + "/Videos/1/stream")
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -127,7 +127,7 @@ func TestAgentEnrollmentSyncOfflineAndQuota(t *testing.T) {
 	cancel()
 	restarted.Run(ctx)
 	rr := httptest.NewRecorder()
-	restartedApp.ServeHTTP(rr, httptest.NewRequest("GET", "/r/test/"+key["access_key"]+"/Videos/1/stream", nil))
+	restartedApp.ServeHTTP(rr, httptest.NewRequest("GET", "/acc/test/"+key["access_key"]+"/Videos/1/stream", nil))
 	if rr.Code != 404 {
 		t.Fatal("expired cache remained active")
 	}

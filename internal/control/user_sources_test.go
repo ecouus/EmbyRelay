@@ -99,7 +99,7 @@ func TestAdminUserSourcesPrivacyOwnershipAndAddresses(t *testing.T) {
 		t.Fatal(result.Addresses)
 	}
 	addr := result.Addresses[0]
-	if addr.Origin != node.Endpoint || addr.Path != "/r/"+route.Alias+"/"+secret+"/" || !addr.Available {
+	if addr.Origin != node.Endpoint || addr.Path != "/acc/"+route.Alias+"/"+secret+"/" || !addr.Available {
 		t.Fatal(addr)
 	}
 	portalList := call(t, a, portal, "GET", "/api/v1/portal/sources", nil)

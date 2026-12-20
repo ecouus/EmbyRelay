@@ -21,7 +21,7 @@ func (a *App) play(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 503, "configuration unavailable")
 		return
 	}
-	parts := strings.SplitN(strings.TrimPrefix(r.URL.EscapedPath(), "/r/"), "/", 3)
+	parts := strings.SplitN(strings.TrimPrefix(r.URL.EscapedPath(), "/acc/"), "/", 3)
 	if len(parts) < 2 {
 		diagnosticReason(r, "本机：播放地址格式不完整")
 		http.NotFound(w, r)
@@ -116,7 +116,7 @@ func (a *App) play(w http.ResponseWriter, r *http.Request) {
 		}
 		a.Store.DB.Exec("UPDATE stream_sessions SET ended_at=?,bytes_sent=?,status=? WHERE id=?", time.Now().Unix(), mw.bytes, status, session)
 	}()
-	prefix := "/r/" + parts[0] + "/" + parts[1]
+	prefix := "/acc/" + parts[0] + "/" + parts[1]
 	q := r.Clone(ctx)
 	q.URL.RawPath = normalizePlaybackPath(r.URL.EscapedPath(), prefix)
 	q.URL.Path, _ = url.PathUnescape(q.URL.RawPath)

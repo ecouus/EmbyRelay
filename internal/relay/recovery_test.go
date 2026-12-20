@@ -92,7 +92,7 @@ func TestAgentRecoversSameVersionAndCapabilityFilteredKeys(t *testing.T) {
 	defer gateway.Close()
 	play := func() int {
 		t.Helper()
-		resp, e := http.Get(gateway.URL + "/r/test/" + key["access_key"] + "/Videos/1/stream")
+		resp, e := http.Get(gateway.URL + "/acc/test/" + key["access_key"] + "/Videos/1/stream")
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -116,7 +116,7 @@ func TestAgentRecoversSameVersionAndCapabilityFilteredKeys(t *testing.T) {
 
 	subStatus := func() int {
 		rr := httptest.NewRecorder()
-		agentApp.ServeHTTP(rr, httptest.NewRequest("GET", "/r/test/"+subSecret+"/Users/Public", nil))
+		agentApp.ServeHTTP(rr, httptest.NewRequest("GET", "/acc/test/"+subSecret+"/Users/Public", nil))
 		return rr.Code
 	}
 	if subStatus() != 200 {

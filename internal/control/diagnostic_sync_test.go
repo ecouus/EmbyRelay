@@ -26,7 +26,7 @@ func TestRemoteDiagnosticValidationAndRetention(t *testing.T) {
 	app, _ := testApp(t)
 	now := time.Now().Unix()
 	makeRecord := func(id string) Diagnostic {
-		return Diagnostic{ID: id, Status: 401, Reason: "missing token", CreatedAt: now, Method: "GET", Path: "/r/demo/secret/Items?api_key=token", Source: "local", Details: `{"auth":{"inbound_fields":["Cookie","query:api_key","Authorization: secret"],"outbound_fields":["X-Emby-Token"],"redirect_origins":["https://user:pass@example.com/path?api_key=token"]}}`}
+		return Diagnostic{ID: id, Status: 401, Reason: "missing token", CreatedAt: now, Method: "GET", Path: "/acc/demo/secret/Items?api_key=token", Source: "local", Details: `{"auth":{"inbound_fields":["Cookie","query:api_key","Authorization: secret"],"outbound_fields":["X-Emby-Token"],"redirect_origins":["https://user:pass@example.com/path?api_key=token"]}}`}
 	}
 	d, err := cleanRemoteDiagnostic(makeRecord(ID()))
 	if err != nil {
