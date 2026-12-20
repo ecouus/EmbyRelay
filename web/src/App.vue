@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import GithubFooter from './components/GithubFooter.vue'
-import GithubLink from './components/GithubLink.vue'
+import SplitLogin from './components/SplitLogin.vue'
+import type { LoginStage } from './components/SplitLogin.vue'
 import { requestAPI, AUTH_EXPIRED_EVENT } from './api'
 
 import BrandLogo from './BrandLogo.vue'
@@ -31,6 +32,7 @@ const page = ref('overview'), busy = ref(false), error = ref(''), notice = ref('
 const motionAlternate = ref(false)
 watch(page, () => { motionAlternate.value = !motionAlternate.value })
 const username = ref(''), password = ref(''), code = ref(''), totpRequired = ref(false)
+const loginStage = ref<LoginStage>('idle')
 const upstreams = ref<Upstream[]>([]), routes = ref<Route[]>([]), nodes = ref<Node[]>([]), traffic = ref<Traffic[]>([])
 const adminUpstreams = computed(()=>upstreams.value.filter(source=>!source.owner_account_id))
 const userUpstreams = computed(()=>upstreams.value.filter(source=>!!source.owner_account_id))
@@ -175,8 +177,44 @@ async function refreshCurrent(){
  selected.forEach((name,index)=>{switch(name){case 'overview':overview.value=result[index];break;case 'upstreams':upstreams.value=result[index];break;case 'routes':routes.value=result[index];break;case 'relays':nodes.value=result[index];break;case 'sessions':sessions.value=result[index];break;case 'traffic':traffic.value=result[index];break;case 'audit':audit.value=result[index];break;case 'diagnostics':diagnostics.value=result[index]}})
  if(admin.value&&['audit','settings'].includes(page.value))users.value=await api('users')
 }
-async function login(){await run(async()=>{const result=await api('auth/login','POST',{username:username.value,password:password.value,code:totpRequired.value?code.value:''});if(result.totp_required){totpRequired.value=true;return};resetLogin();if(result.role==='subscriber'){portalMode.value=true;return};me.value=await api('auth/me');await refresh()})}
-function resetLogin(){username.value='';password.value='';code.value='';totpRequired.value=false;error.value='';notice.value=''}
+async function login(){
+  if (!totpRequired.value && (!username.value.trim() || !password.value)) {
+    error.value = '请输入用户名和密码'
+    loginStage.value = 'err'
+    return
+  }
+  if (totpRequired.value && !code.value.trim()) {
+    error.value = '请输入 6 位动态验证码'
+    loginStage.value = 'err'
+    return
+  }
+  error.value = ''
+  busy.value = true
+  loginStage.value = 'scan'
+  try {
+    const result = await api('auth/login', 'POST', { username: username.value, password: password.value, code: totpRequired.value ? code.value : '' })
+    if (result.totp_required) {
+      totpRequired.value = true
+      loginStage.value = 'idle'
+      return
+    }
+    loginStage.value = 'ok'
+    await new Promise(resolve => setTimeout(resolve, 460))
+    resetLogin()
+    if (result.role === 'subscriber') {
+      portalMode.value = true
+      return
+    }
+    me.value = await api('auth/me')
+    await refresh()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '请求失败'
+    loginStage.value = 'err'
+  } finally {
+    busy.value = false
+  }
+}
+function resetLogin(){username.value='';password.value='';code.value='';totpRequired.value=false;error.value='';notice.value='';loginStage.value='idle'}
 async function logout(){await run(async()=>{await api('auth/logout','POST');me.value=null;resetLogin();secret.value='';importInfo.value=null;keyRoute.value=null;enrollment.value=null})}
 function open(type:string,row?:any){kind.value=type;edit.value=type==='upstream'?{name:'',base_url:'',enabled:true,mode:'proxy',allowed_cidrs:[],redirect_hosts:[],...row}:type==='route'?{alias:'',upstream_id:upstreams.value[0]?.id,relay_id:'',enabled:true,rate_bps:0,daily_quota:0,max_concurrent:100,...row}:{username:'',password:'',role:'operator',...row};if(type==='upstream'){edit.value.emby_username='';edit.value.emby_password='';edit.value.clear_credentials=false;edit.value.auth_mode=edit.value.has_credentials?'managed':'passthrough';edit.value.cidrs=(edit.value.allowed_cidrs??[]).join(', ');edit.value.hosts=(edit.value.redirect_hosts??[]).join(', ')}else if(type==='route'){edit.value.rate_mbps=edit.value.rate_bps?Number((edit.value.rate_bps/MB).toFixed(2)):0;edit.value.quota_gb=edit.value.daily_quota?Number((edit.value.daily_quota/GB).toFixed(2)):0};modal.value=true}
 async function save(){await run(async()=>{const data={...edit.value};if(kind.value==='upstream'){data.allowed_cidrs=data.cidrs.split(',').map((s:string)=>s.trim()).filter(Boolean);data.redirect_hosts=data.hosts.split(',').map((s:string)=>s.trim()).filter(Boolean);if(data.auth_mode==='passthrough'){if(data.has_credentials)data.clear_credentials=true;delete data.emby_username;delete data.emby_password}else{if(data.id&&!data.emby_username)delete data.emby_username;if(data.id&&!data.emby_password)delete data.emby_password};delete data.auth_mode;delete data.cidrs;delete data.hosts;delete data.has_credentials}else if(kind.value==='route'){data.rate_bps=Math.max(0,Math.round(Number(data.rate_mbps||0)*MB));data.daily_quota=Math.max(0,Math.round(Number(data.quota_gb||0)*GB));delete data.rate_mbps;delete data.quota_gb};const resource=kind.value==='upstream'?'upstreams':kind.value==='route'?'routes':'users';const id=data.id;delete data.id;delete data.totp_enabled;await api(resource+(id?'/'+id:''),id?'PATCH':'POST',data);modal.value=false;edit.value={};notice.value='配置已保存并生效';await refresh()})}
@@ -271,10 +309,22 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
 <template>
 <n-config-provider class="app-frame" :theme="dark?darkTheme:null" :theme-overrides="theme" :locale="zhCN" :date-locale="dateZhCN">
   <UserPortal v-if="portalMode" @theme="dark=!dark" @logout="portalMode=false;resetLogin()" />
-  <main v-else-if="!ready || !me" class="login-screen"><n-button class="login-theme" @click="dark=!dark" :aria-label="dark?'切换明亮模式':'切换暗色模式'">{{dark?'☀ 明亮':'☾ 暗色'}}</n-button>
-    <div class="login-story"><div class="brand"><BrandLogo /> EmbyRelay</div><div><div class="eyebrow">YOUR MEDIA. YOUR NETWORK.</div><h1><span class="story-line">每一段播放，</span><span class="story-line">都有可靠的连接。</span></h1><p>管理 Emby 源站、连接中转节点，<br>让你的媒体服务始终井然有序。</p><div class="network-art"><i></i><span>EMBY</span><b>⟷</b><span class="art-center">RELAY</span><b>⟷</b><span>YOU</span></div></div><small class="login-caption"><span>自托管 · 私有网络 · 安全传输</span><GithubLink /></small></div>
-    <form class="login-form" :inert="!ready" :aria-busy="!ready || busy" @submit.prevent="login"><div class="eyebrow">WELCOME TO EMBYRELAY</div><h2>欢迎回来</h2><p>输入账号密码，进入你的工作空间。</p><Transition name="feedback"><n-alert v-if="error" type="error" :show-icon="false">{{error}}</n-alert></Transition><Transition name="feedback"><n-alert v-if="notice" type="success" :show-icon="false">{{notice}}</n-alert></Transition><template v-if="!totpRequired"><label>用户名<n-input v-model:value="username" autocomplete="username" placeholder="输入用户名" /></label><label>密码<n-input v-model:value="password" type="password" show-password-on="click" autocomplete="current-password" placeholder="输入账户密码" /></label></template><label v-else>动态验证码 <small>账户已开启两步验证，请输入认证器中的验证码</small><n-input v-model:value="code" autocomplete="one-time-code" placeholder="6 位验证码" maxlength="6" /></label><n-button attr-type="submit" type="primary" size="large" block :loading="busy || !ready" :disabled="!ready">{{totpRequired?'验证并登录 →':'登录 →'}}</n-button><n-button v-if="totpRequired" :disabled="busy" @click="resetLogin" block quaternary>返回账号密码登录</n-button><small class="login-foot">管理员管理服务，订阅用户查看额度与播放器配置。</small></form>
-  </main>
+  <SplitLogin
+    v-else-if="!ready || !me"
+    v-model:dark="dark"
+    v-model:username="username"
+    v-model:password="password"
+    v-model:code="code"
+    :ready="ready"
+    :busy="busy"
+    :error="error"
+    :notice="notice"
+    :totp-required="totpRequired"
+    :stage="loginStage"
+    @submit="login"
+    @reset="resetLogin"
+    @clear-error="error = ''; if (loginStage === 'err') loginStage = 'idle'"
+  />
   <div v-else class="shell">
     <aside class="sidebar"><div class="brand"><BrandLogo /> EmbyRelay</div><div class="nav-caption">工作空间</div><nav><button v-for="n in visibleNavGroups" :key="n.id" :class="{selected:currentGroup?.id===n.id}" @click="page=n.id;mobileNav=false" :aria-current="currentGroup?.id===n.id?'page':undefined"><UiIcon :name="n.id" />{{n.label}}<i v-if="currentGroup?.id===n.id">•</i></button></nav><div class="sidebar-bottom"><span class="status-dot"></span> 控制平面在线 <small>配置 v{{overview.version}}</small></div><div class="profile"><div class="avatar">{{me.username.slice(0,1).toUpperCase()}}</div><div class="profile-info"><b>{{me.username}}</b><small>{{admin?'管理员':'只读操作员'}}</small></div><button class="logout-button" title="退出登录" aria-label="退出登录" @click="logout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H5v14h4M14 8l4 4-4 4M9 12h9" /></svg></button></div></aside>
     <n-drawer v-model:show="mobileNav" :width="300" placement="left" :auto-focus="true" :trap-focus="true"><div class="mobile-navigation"><div class="brand"><BrandLogo /> EmbyRelay<button class="mobile-close" aria-label="关闭导航" @click="mobileNav=false"><UiIcon name="close" /></button></div><nav><button v-for="n in visibleNavGroups" :key="n.id" :class="{selected:currentGroup?.id===n.id}" @click="page=n.id;mobileNav=false"><UiIcon :name="n.id" />{{n.label}}</button></nav><div class="mobile-account"><div class="avatar">{{me.username.slice(0,1).toUpperCase()}}</div><div class="profile-info"><b>{{me.username}}</b><small>{{admin?'管理员':'只读操作员'}}</small></div><n-button size="small" @click="mobileNav=false;logout()">退出</n-button></div></div></n-drawer><main class="workspace"><header><button class="mobile-menu" aria-label="打开导航" :aria-expanded="mobileNav" @click="mobileNav=true"><UiIcon name="menu" /></button><div class="breadcrumb">工作空间 <span>/</span> {{title}}</div><div class="header-meta"><n-button size="small" :aria-label="dark?'切换明亮模式':'切换暗色模式'" @click="dark=!dark">{{dark?'☀ 明亮':'☾ 暗色'}}</n-button><span v-if="page==='overview'" :title="origin" class="header-running"><span class="live-indicator"></span>实时运行中</span><span v-if="page==='overview'" class="header-origin">{{origin}}</span><span v-if="page!=='overview'">● LIVE</span><n-button size="small" :loading="busy" @click="run(refresh)">刷新数据</n-button></div></header>

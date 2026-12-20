@@ -274,3 +274,5 @@ nav i{font-size:18px}.sidebar-bottom{padding:22px 12px 14px;font-size:12px}.side
 .seg-pills button{border:0;background:transparent;color:var(--muted);font-size:12px;padding:4px 10px;border-radius:999px;cursor:pointer;white-space:nowrap}
 .seg-pills button.active{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .diagnostics-controls{flex-wrap:wrap}
+
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
