@@ -38,7 +38,7 @@ const sessions = ref<any[]>([]), requests = ref<any[]>([]), diagnostics = ref<an
 const modal = ref(false), kind = ref(''), edit = ref<any>({}), keys = ref<any[]>([]), keyRoute = ref<Route|null>(null), keyExpiry = ref(0)
 const importInfo = ref<any>(null)
 const quickModal = ref(false)
-const quickForm = ref({ name: '', base_url: '', alias: '', relay_id: '', expiry_days: 0 })
+const quickForm = ref({ name: '', base_url: '', alias: '', relay_id: '', expiry_days: 0, auth_mode: 'passthrough' as 'passthrough' | 'managed', emby_username: '', emby_password: '' })
 const quickResult = ref<{ url: string; alias: string; name: string } | null>(null)
 const randomAlias = () => {
   const bytes = new Uint8Array(4)
@@ -48,7 +48,7 @@ const randomAlias = () => {
 function openQuickSetup() {
   error.value = ''
   quickResult.value = null
-  quickForm.value = { name: '', base_url: '', alias: randomAlias(), relay_id: '', expiry_days: 0 }
+  quickForm.value = { name: '', base_url: '', alias: randomAlias(), relay_id: '', expiry_days: 0, auth_mode: 'passthrough', emby_username: '', emby_password: '' }
   quickModal.value = true
 }
 async function submitQuickSetup() {
@@ -60,11 +60,16 @@ async function submitQuickSetup() {
     return
   }
   await run(async () => {
-    const up = await api('upstreams', 'POST', { name, base_url, enabled: true, mode: 'proxy', allowed_cidrs: [], redirect_hosts: [] })
+    const upPayload: any = { name, base_url, enabled: true, mode: 'proxy', allowed_cidrs: [], redirect_hosts: [] }
+    if (quickForm.value.auth_mode === 'managed') {
+      if (quickForm.value.emby_username.trim()) upPayload.emby_username = quickForm.value.emby_username.trim()
+      if (quickForm.value.emby_password) upPayload.emby_password = quickForm.value.emby_password
+    }
+    const up = await api('upstreams', 'POST', upPayload)
     const route = await api('routes', 'POST', { alias, upstream_id: up.id, relay_id: quickForm.value.relay_id, enabled: true, rate_bps: 0, daily_quota: 0, max_concurrent: 100 })
     const keyRes = await api(`routes/${route.id}/keys`, 'POST', { expires_at: quickForm.value.expiry_days > 0 ? Math.floor(Date.now() / 1000) + quickForm.value.expiry_days * 86400 : 0 })
-    const node = nodes.value.find(n => n.id === route.relay_id)
-    const fullUrl = `${(node?.endpoint || origin).replace(/\/$/, '')}/r/${route.alias}/${keyRes.access_key}/`
+    // Option A: always hand clients the unified control-plane domain; control 307-schedules to the chosen relay node.
+    const fullUrl = `${origin.replace(/\/$/, '')}/r/${route.alias}/${keyRes.access_key}/`
     quickResult.value = { url: fullUrl, alias: route.alias, name }
     notice.value = '已一键创建源站、路由并生成播放地址'
     await refresh()
@@ -91,7 +96,7 @@ watch(modal,value=>{if(!value){edit.value.emby_username='';edit.value.emby_passw
 const secret = ref(''), enrollment = ref<any>(null), totpURI = ref(''), totpSecret = ref(''), totpPassword = ref(''), totpCode = ref('')
 const currentPassword = ref(''), nextPassword = ref('')
 let timer: ReturnType<typeof setInterval> | undefined
-const nav = [{id:'overview',label:'运行概览'},{id:'upstreams',label:'管理员源站'},{id:'user-sources',label:'用户源站'},{id:'routes',label:'代理路由'},{id:'relays',label:'中转节点'},{id:'subscriptions',label:'访问账号与套餐'},{id:'devices',label:'设备身份管理'},{id:'sessions',label:'播放会话'},{id:'traffic',label:'流量统计'},{id:'diagnostics',label:'请求诊断'},{id:'audit',label:'审计日志'},{id:'settings',label:'账户与安全'}]
+const nav = [{id:'overview',label:'运行概览'},{id:'upstreams',label:'我的源站'},{id:'user-sources',label:'用户自助源站'},{id:'routes',label:'代理路由'},{id:'relays',label:'中转节点'},{id:'subscriptions',label:'访问账号与套餐'},{id:'devices',label:'设备身份管理'},{id:'sessions',label:'播放会话'},{id:'traffic',label:'流量统计'},{id:'diagnostics',label:'请求诊断'},{id:'audit',label:'审计日志'},{id:'settings',label:'账户与安全'}]
 const navGroups = [
  {id:'overview',label:'运行概览',pages:['overview']},
  {id:'upstreams',label:'源站管理',pages:['upstreams','user-sources']},
@@ -123,8 +128,42 @@ const routeName = (id:string)=>routes.value.find(r=>r.id===id)?.alias||id.slice(
 const online = (n:Node)=>n.enabled && Date.now()/1000-n.last_seen<60
 const totalConsumption = computed(()=>{const t=overview.value?.traffic_total;return t?(t.ingress_bytes||0)+(t.egress_bytes||0):traffic.value.reduce((n,x)=>n+x.ingress_bytes+x.egress_bytes,0)})
 const todayConsumption = computed(()=>traffic.value.filter(t=>t.date===new Date().toISOString().slice(0,10)).reduce((n,t)=>n+t.ingress_bytes+t.egress_bytes,0))
-const barData = computed(()=>{const groups:Record<string,number>={};traffic.value.forEach(t=>groups[t.date]=(groups[t.date]||0)+t.ingress_bytes+t.egress_bytes);return Object.entries(groups).sort().slice(-14)})
-const theme = computed(()=>({common:{primaryColor:dark.value?'#2dd4bf':'#0d9488',primaryColorHover:dark.value?'#5eead4':'#0f766e',primaryColorPressed:'#115e59',borderRadius:'12px',fontSize:'14px',fontFamily:'system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif',bodyColor:dark.value?'#000000':'#f8fafc',cardColor:dark.value?'#111111':'#ffffff',modalColor:dark.value?'#111111':'#ffffff',tableColor:dark.value?'#111111':'#ffffff',inputColor:dark.value?'#1a1a1a':'#ffffff',borderColor:dark.value?'#2d2d2d':'#e2e8f0',textColorBase:dark.value?'#f5f5f5':'#0f172a'},DataTable:{thColor:dark.value?'#1a1a1a':'#f8fafc',tdColorHover:dark.value?'#1a1a1a':'#f8fafc',thFontWeight:'600',tdPaddingMedium:'16px 20px',thPaddingMedium:'13px 20px'},Button:{fontWeight:'500'},Card:{borderRadius:'16px'}}))
+const trendRoute = ref('')
+const trendDays = ref(14)
+const trendRouteOptions = computed(()=>[{label:'全部路由',value:''},...routes.value.map(r=>({label:r.alias,value:r.id}))])
+const trendDayOptions = [{label:'近 7 天',value:7},{label:'近 14 天',value:14},{label:'近 30 天',value:30}]
+const barData = computed(()=>{
+  const groups:Record<string,number>={}
+  traffic.value.forEach(t=>{
+    if(trendRoute.value && t.route_id!==trendRoute.value) return
+    groups[t.date]=(groups[t.date]||0)+t.ingress_bytes+t.egress_bytes
+  })
+  return Object.entries(groups).sort().slice(-trendDays.value)
+})
+const trendTotal = computed(()=>barData.value.reduce((s,[,n])=>s+n,0))
+const routeTrafficTotals = computed(()=>{
+  const map = new Map<string, number>()
+  for (const t of traffic.value) {
+    map.set(t.route_id, (map.get(t.route_id) || 0) + t.ingress_bytes + t.egress_bytes)
+  }
+  return routes.value.map(r => ({
+    route: r,
+    upstreamName: upstreams.value.find(u => u.id === r.upstream_id)?.name || '—',
+    relayName: relayLabel(r.relay_id),
+    total: map.get(r.id) || 0,
+    activeCount: sessions.value.filter(s => s.route_id === r.id && s.status === 'active').length
+  })).sort((a, b) => b.total - a.total)
+})
+const maxRouteTraffic = computed(()=>Math.max(1, ...routeTrafficTotals.value.map(x => x.total)))
+const trafficRouteFilter = ref('')
+const filteredTraffic = computed(()=>trafficRouteFilter.value ? traffic.value.filter(t => t.route_id === trafficRouteFilter.value) : traffic.value)
+const relayLabel = (relayId:string) => {
+  if (!relayId) return '控制端本机'
+  if (relayId === 'auto') return '自动调度'
+  const n = nodes.value.find(x => x.id === relayId)
+  return n ? n.name : relayId.slice(0, 10)
+}
+const theme = computed(()=>({common:{primaryColor:dark.value?'#22c55e':'#16a34a',primaryColorHover:dark.value?'#4ade80':'#15803d',primaryColorPressed:'#166534',borderRadius:'12px',fontSize:'14px',fontFamily:'system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif',bodyColor:dark.value?'#111315':'#f3f4f6',cardColor:dark.value?'#181b1e':'#ffffff',modalColor:dark.value?'#181b1e':'#ffffff',tableColor:dark.value?'#181b1e':'#ffffff',inputColor:dark.value?'#202428':'#f8f9fa',borderColor:dark.value?'#2a2f35':'#e5e7eb',textColorBase:dark.value?'#f3f4f6':'#111827'},DataTable:{thColor:dark.value?'#1d2125':'#f8f9fa',tdColorHover:dark.value?'#1f2429':'#f3f4f6',thFontWeight:'600',tdPaddingMedium:'14px 18px',thPaddingMedium:'12px 18px'},Button:{fontWeight:'500'},Card:{borderRadius:'16px'}}))
 async function api(path:string,method='GET',body?:unknown){const {response:r,data:data}=await requestAPI('/api/v1/'+path,method,body);if(!r.ok){throw new Error(data.error||'请求失败')};return data}
 async function run(fn:()=>Promise<void>){error.value='';busy.value=true;try{await fn()}catch(e){error.value=e instanceof Error?e.message:'请求失败'}finally{busy.value=false}}
 async function refresh(){if(!me.value)return; const result=await Promise.all(['overview','upstreams','routes','relays','sessions','traffic','audit','diagnostics'].map(p=>api(p==='diagnostics'&&diagnosticNode.value?p+'?node_id='+encodeURIComponent(diagnosticNode.value):p)));[overview.value,upstreams.value,routes.value,nodes.value,sessions.value,traffic.value,audit.value,diagnostics.value]=result;if(admin.value)users.value=await api('users')}
@@ -139,15 +178,15 @@ async function refreshCurrent(){
 async function login(){await run(async()=>{const result=await api('auth/login','POST',{username:username.value,password:password.value,code:totpRequired.value?code.value:''});if(result.totp_required){totpRequired.value=true;return};resetLogin();if(result.role==='subscriber'){portalMode.value=true;return};me.value=await api('auth/me');await refresh()})}
 function resetLogin(){username.value='';password.value='';code.value='';totpRequired.value=false;error.value='';notice.value=''}
 async function logout(){await run(async()=>{await api('auth/logout','POST');me.value=null;resetLogin();secret.value='';importInfo.value=null;keyRoute.value=null;enrollment.value=null})}
-function open(type:string,row?:any){kind.value=type;edit.value=type==='upstream'?{name:'',base_url:'',enabled:true,mode:'proxy',allowed_cidrs:[],redirect_hosts:[],...row}:type==='route'?{alias:'',upstream_id:upstreams.value[0]?.id,relay_id:'',enabled:true,rate_bps:0,daily_quota:0,max_concurrent:100,...row}:{username:'',password:'',role:'operator',...row};if(type==='upstream'){edit.value.emby_username='';edit.value.emby_password='';edit.value.clear_credentials=false;edit.value.cidrs=(edit.value.allowed_cidrs??[]).join(', ');edit.value.hosts=(edit.value.redirect_hosts??[]).join(', ')}else if(type==='route'){edit.value.rate_mbps=edit.value.rate_bps?Number((edit.value.rate_bps/MB).toFixed(2)):0;edit.value.quota_gb=edit.value.daily_quota?Number((edit.value.daily_quota/GB).toFixed(2)):0};modal.value=true}
-async function save(){await run(async()=>{const data={...edit.value};if(kind.value==='upstream'){data.allowed_cidrs=data.cidrs.split(',').map((s:string)=>s.trim()).filter(Boolean);data.redirect_hosts=data.hosts.split(',').map((s:string)=>s.trim()).filter(Boolean);delete data.cidrs;delete data.hosts;delete data.has_credentials;if(data.id&&!data.emby_username)delete data.emby_username;if(data.id&&!data.emby_password)delete data.emby_password}else if(kind.value==='route'){data.rate_bps=Math.max(0,Math.round(Number(data.rate_mbps||0)*MB));data.daily_quota=Math.max(0,Math.round(Number(data.quota_gb||0)*GB));delete data.rate_mbps;delete data.quota_gb};const resource=kind.value==='upstream'?'upstreams':kind.value==='route'?'routes':'users';const id=data.id;delete data.id;delete data.totp_enabled;await api(resource+(id?'/'+id:''),id?'PATCH':'POST',data);modal.value=false;edit.value={};notice.value='配置已保存并生效';await refresh()})}
+function open(type:string,row?:any){kind.value=type;edit.value=type==='upstream'?{name:'',base_url:'',enabled:true,mode:'proxy',allowed_cidrs:[],redirect_hosts:[],...row}:type==='route'?{alias:'',upstream_id:upstreams.value[0]?.id,relay_id:'',enabled:true,rate_bps:0,daily_quota:0,max_concurrent:100,...row}:{username:'',password:'',role:'operator',...row};if(type==='upstream'){edit.value.emby_username='';edit.value.emby_password='';edit.value.clear_credentials=false;edit.value.auth_mode=edit.value.has_credentials?'managed':'passthrough';edit.value.cidrs=(edit.value.allowed_cidrs??[]).join(', ');edit.value.hosts=(edit.value.redirect_hosts??[]).join(', ')}else if(type==='route'){edit.value.rate_mbps=edit.value.rate_bps?Number((edit.value.rate_bps/MB).toFixed(2)):0;edit.value.quota_gb=edit.value.daily_quota?Number((edit.value.daily_quota/GB).toFixed(2)):0};modal.value=true}
+async function save(){await run(async()=>{const data={...edit.value};if(kind.value==='upstream'){data.allowed_cidrs=data.cidrs.split(',').map((s:string)=>s.trim()).filter(Boolean);data.redirect_hosts=data.hosts.split(',').map((s:string)=>s.trim()).filter(Boolean);if(data.auth_mode==='passthrough'){if(data.has_credentials)data.clear_credentials=true;delete data.emby_username;delete data.emby_password}else{if(data.id&&!data.emby_username)delete data.emby_username;if(data.id&&!data.emby_password)delete data.emby_password};delete data.auth_mode;delete data.cidrs;delete data.hosts;delete data.has_credentials}else if(kind.value==='route'){data.rate_bps=Math.max(0,Math.round(Number(data.rate_mbps||0)*MB));data.daily_quota=Math.max(0,Math.round(Number(data.quota_gb||0)*GB));delete data.rate_mbps;delete data.quota_gb};const resource=kind.value==='upstream'?'upstreams':kind.value==='route'?'routes':'users';const id=data.id;delete data.id;delete data.totp_enabled;await api(resource+(id?'/'+id:''),id?'PATCH':'POST',data);modal.value=false;edit.value={};notice.value='配置已保存并生效';await refresh()})}
 async function probe(u:Upstream){await run(async()=>{const result=await api('upstreams/'+u.id+'/health');notice.value=result.healthy?`${u.name} 连接正常 · ${result.latency_ms} ms`:`${u.name} 检查失败 · HTTP ${result.status_code||'不可达'}`})}
 async function remove(resource:string,id:string){if(!confirm('确认删除？关联路由请先解除。'))return;await run(async()=>{await api(resource+'/'+id,'DELETE');await refresh()})}
 async function toggleNode(n:Node){await run(async()=>{await api('relays/'+n.id,'PATCH',{enabled:!n.enabled});await refresh()})}
 async function manageKeys(r:Route){importInfo.value=null;keyRoute.value=r;secret.value='';await run(async()=>{keys.value=await api(`routes/${r.id}/keys`)})}
 async function newKey(){await run(async()=>{const result=await api(`routes/${keyRoute.value!.id}/keys`,'POST',{expires_at:keyExpiry.value>0?Math.floor(Date.now()/1000)+keyExpiry.value*86400:0});secret.value=relayAddress(result.access_key);keys.value=await api(`routes/${keyRoute.value!.id}/keys`)})}
 async function revokeKey(id:string){importInfo.value=null;if(!confirm('撤销后使用该密钥的播放地址将失效，确认撤销？'))return;await run(async()=>{await api('access-keys/'+id,'DELETE');keys.value=await api(`routes/${keyRoute.value!.id}/keys`)})}
-function relayAddress(k:string){const route=keyRoute.value!;const node=nodes.value.find(n=>n.id===route.relay_id);return `${(node?.endpoint||origin).replace(/\/$/,'')}/r/${route.alias}/${k}/`}
+function relayAddress(k:string){const route=keyRoute.value!;return `${origin.replace(/\/$/,'')}/r/${route.alias}/${k}/`}
 async function showImport(k:string){const route=keyRoute.value!;importInfo.value=null;await run(async()=>{const data=await api('upstreams/'+route.upstream_id+'/credentials','POST',{});if(keyRoute.value?.id===route.id)importInfo.value={...data,relay_url:relayAddress(k)}})}
 const importText=computed(()=>{
   if(!importInfo.value)return ''
@@ -167,9 +206,28 @@ async function changeTOTP(action:string){await run(async()=>{await api('auth/tot
 async function changeOwnPassword(){await run(async()=>{await api('auth/password','POST',{current:currentPassword.value,next:nextPassword.value});currentPassword.value='';nextPassword.value='';me.value=null;notice.value='密码已修改，请重新登录'})}
 function diagnosticDetails(r:any){try{return JSON.parse(r.details||'{}')}catch{return {}}}
 const diagnosticNode=ref('')
+const diagnosticStatus=ref<'all'|'5xx'|'4xx'>('all')
+const diagnosticSearch=ref('')
 const diagnosticNodeOptions=computed(()=>[{label:'全部节点',value:''},{label:'控制服务器',value:'local'},...nodes.value.map(n=>({label:n.name,value:n.id}))])
 const diagnosticNodeName=(r:any)=>r.node_id?(nodes.value.find(n=>n.id===r.node_id)?.name||r.node_name||r.node_id):'控制服务器'
+const filteredDiagnostics=computed(()=>diagnostics.value.filter(r=>{
+  if(diagnosticStatus.value==='5xx' && r.status<500) return false
+  if(diagnosticStatus.value==='4xx' && (r.status<400 || r.status>=500)) return false
+  const kw=diagnosticSearch.value.trim().toLowerCase()
+  if(!kw) return true
+  const d=diagnosticDetails(r)
+  return [r.reason,r.path,d.route,r.method,String(r.status)].join(' ').toLowerCase().includes(kw)
+}))
 async function refreshDiagnostics(){diagnostics.value=await api('diagnostics'+(diagnosticNode.value?'?node_id='+encodeURIComponent(diagnosticNode.value):''))}
+async function clearDiagnostics(){
+  const scopeLabel=diagnosticNode.value ? (diagnosticNodeOptions.value.find(o=>o.value===diagnosticNode.value)?.label||'当前节点') : '全部节点'
+  if(!confirm(`确认清空「${scopeLabel}」的诊断记录？`)) return
+  await run(async()=>{
+    await api('diagnostics'+(diagnosticNode.value?'?node_id='+encodeURIComponent(diagnosticNode.value):''),'DELETE')
+    await refreshDiagnostics()
+    notice.value='诊断记录已清空'
+  })
+}
 watch(diagnosticNode,()=>{run(refreshDiagnostics)})
 const selectedDiagnostic=ref<any>(null)
 const selectedDetails=computed(()=>selectedDiagnostic.value?diagnosticDetails(selectedDiagnostic.value):{})
@@ -183,7 +241,7 @@ const diagnosticColumns=[
 const actions=(items:{label:string;fn:()=>void;danger?:boolean;primary?:boolean}[])=>h('div',{class:'actions'},items.map(a=>h(NButton,{size:'small',quaternary:!a.primary,type:a.danger?'error':a.primary?'primary':'default',onClick:a.fn},()=>a.label)))
 const status=(enabled:boolean)=>h(NTag,{size:'small',bordered:false,type:enabled?'success':'default'},()=>enabled?'已启用':'已停用')
 const upstreamColumns=computed(()=>[{title:'源站',key:'name'},{title:'地址',key:'base_url'},{title:'状态',key:'enabled',render:(r:Upstream)=>status(r.enabled)},...(admin.value?[{title:'操作',key:'actions',render:(r:Upstream)=>actions([{label:'检测',fn:()=>probe(r)},{label:'编辑',fn:()=>open('upstream',r)},{label:'删除',danger:true,fn:()=>remove('upstreams',r.id)}])}]:[])])
-const routeColumns=computed(()=>[{title:'路由别名',key:'alias'},{title:'源站',key:'upstream_id',render:(r:Route)=>upstreams.value.find(u=>u.id===r.upstream_id)?.name||'—'},{title:'每日配额',key:'daily_quota',render:(r:Route)=>r.daily_quota?bytes(r.daily_quota):'不限'},{title:'状态',key:'enabled',render:(r:Route)=>status(r.enabled)},...(admin.value?[{title:'操作',key:'actions',render:(r:Route)=>actions([{label:'访问地址',fn:()=>manageKeys(r)},{label:'编辑',fn:()=>open('route',r)},{label:'删除',danger:true,fn:()=>remove('routes',r.id)}])}]:[])])
+const routeColumns=computed(()=>[{title:'路由别名',key:'alias'},{title:'源站',key:'upstream_id',render:(r:Route)=>upstreams.value.find(u=>u.id===r.upstream_id)?.name||'—'},{title:'分配线路',key:'relay_id',render:(r:Route)=>relayLabel(r.relay_id)},{title:'每日配额',key:'daily_quota',render:(r:Route)=>r.daily_quota?bytes(r.daily_quota):'不限'},{title:'状态',key:'enabled',render:(r:Route)=>status(r.enabled)},...(admin.value?[{title:'操作',key:'actions',render:(r:Route)=>actions([{label:'访问地址',fn:()=>manageKeys(r)},{label:'编辑',fn:()=>open('route',r)},{label:'删除',danger:true,fn:()=>remove('routes',r.id)}])}]:[])])
 const clientTraffic=computed(()=>{const groups=new Map<string,any>();for(const s of sessions.value){const key=JSON.stringify([s.client_ip,s.client_name]);const g=groups.get(key)||{ip:s.client_ip||'未知',app:s.client_name||'未提供',bytes:0,count:0};g.bytes+=s.bytes_sent||0;g.count++;groups.set(key,g)}return [...groups.values()].sort((a,b)=>b.bytes-a.bytes)})
 const selectedSession=ref<any>(null)
 const sessionStatus=(value:string)=>({active:'进行中',completed:'已结束',closed:'已结束',interrupted:'已中断',ended:'已结束',failed:'失败',error:'失败'}[value]||value||'未知')
@@ -194,7 +252,7 @@ const sessionColumns=[
  {title:'状态',key:'status',width:90,align:'center' as const,titleAlign:'center' as const,render:(r:any)=>h(NTag,{size:'small',bordered:false,type:r.status==='active'?'success':'default'},()=>sessionStatus(r.status))},
  {title:'详情',key:'detail',width:100,align:'center' as const,titleAlign:'center' as const,render:(r:any)=>h(NButton,{size:'small',type:'primary',secondary:true,onClick:()=>selectedSession.value=r},()=> '查看详情')}
 ]
-const trafficColumns=[{title:'日期（UTC）',key:'date'},{title:'路由',key:'route_id',render:(r:Traffic)=>routeName(r.route_id)},{title:'源站接收',key:'ingress_bytes',render:(r:Traffic)=>bytes(r.ingress_bytes)},{title:'客户端发送',key:'egress_bytes',render:(r:Traffic)=>bytes(r.egress_bytes)}]
+const trafficColumns=[{title:'日期（UTC）',key:'date'},{title:'路由',key:'route_id',render:(r:Traffic)=>routeName(r.route_id)},{title:'双向流量',key:'total',align:'right' as const,render:(r:Traffic)=>h('strong',{class:'mono-num'},bytes(r.ingress_bytes+r.egress_bytes))}]
 const auditColumns=[{title:'时间',key:'created_at',render:(r:any)=>date(r.created_at)},{title:'操作',key:'action'},{title:'操作者',key:'actor_id',render:(r:any)=>users.value.find(u=>u.id===r.actor_id)?.username||r.actor_id.slice(0,12)},{title:'对象',key:'target',ellipsis:{tooltip:true}}]
 const userColumns=[{title:'用户名',key:'username'},{title:'角色',key:'role'},{title:'TOTP',key:'totp_enabled',render:(r:any)=>r.totp_enabled?'已开启':'未开启'},{title:'操作',key:'actions',render:(r:any)=>actions([{label:'编辑 / 重置密码',fn:()=>open('user',r)},{label:'删除',danger:true,fn:()=>remove('users',r.id)}])}]
 function sessionExpired(event: Event) {
@@ -236,21 +294,65 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
         </div>
 
         <div class="stats dashboard-stats"><article class="metric-card metric-blue"><div class="metric-top"><span>已配置源站</span><i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6M7 10v4M17 10v4" /></svg></i></div><strong>{{upstreams.length}}<small>个</small></strong><p>管理员 {{adminUpstreams.length}} · 用户 {{userUpstreams.length}} · 已启用 {{upstreams.filter(u=>u.enabled).length}}</p></article><article class="metric-card metric-green"><div class="metric-top"><span>在线中转节点</span><i><UiIcon name="relays" /></i></div><strong>{{nodes.filter(online).length}}<small>/ {{nodes.length}}</small></strong><p>最近 60 秒内收到心跳</p></article><article class="metric-card metric-cyan"><div class="metric-top"><span>今日消耗流量</span><i><UiIcon name="traffic" /></i></div><strong class="stat-bytes">{{bytes(todayConsumption)}}</strong><p>UTC 自然日 · 接收 + 发送</p></article><article class="metric-card metric-amber"><div class="metric-top"><span>当前代理请求</span><i><UiIcon name="sessions" /></i></div><strong>{{overview.active_requests||0}}<small>路</small></strong><p>控制服务器实时连接</p></article><article class="metric-card metric-purple"><div class="metric-top"><span>累计消耗量</span><i><UiIcon name="overview" /></i></div><strong class="stat-bytes">{{bytes(totalConsumption)}}</strong><p>保留记录内 · 接收 + 发送</p></article></div>
-        <div class="trend-heading"><div><h2>数据趋势</h2><p>按自然日统计；时间范围以服务端时区为准</p></div><div class="trend-filters"><span>站点</span><b>全部路由⌄</b><span>时间</span><b>14 天⌄</b></div></div>
-        <div class="trend-grid"><section class="panel trend-card"><div class="panel-heading"><div><h3>双向消耗流量</h3><span>最近 14 个有数据的日期</span></div><strong>{{bytes(totalConsumption)}}</strong></div><div v-if="barData.length" class="chart chart-bars"><div v-for="[d,n] in barData" :key="d" class="bar-column"><div :style="{height:Math.max(5,150*n/Math.max(...barData.map(x=>x[1]),1))+'px'}"></div><small>{{d.slice(5)}}</small></div></div><div v-else class="empty"><div><UiIcon name="traffic" /></div><h4>等待第一段播放</h4><p>通过代理路由访问媒体后，这里将显示真实流量。</p></div></section><section class="panel trend-card"><div class="panel-heading"><div><h3>请求</h3><span>控制服务器累计请求</span></div><strong>{{overview.requests||0}} 次</strong></div><div class="request-summary"><UiIcon name="traffic" /><strong>{{overview.requests||0}}<small>累计请求</small></strong></div><small class="chart-caption">累计计数 · 暂无历史趋势数据</small></section><section class="panel trend-card"><div class="panel-heading"><div><h3>连接概况</h3><span>实时节点与路由状态</span></div><strong>{{routes.filter(r=>r.enabled).length}} 路由</strong></div><div class="health-list"><div><span class="health-dot green"></span><span>在线中转节点</span><b>{{nodes.filter(online).length}} / {{nodes.length}}</b></div><div><span class="health-dot blue"></span><span>启用源站</span><b>{{upstreams.filter(u=>u.enabled).length}} / {{upstreams.length}}</b></div><div><span class="health-dot amber"></span><span>当前代理请求</span><b>{{overview.active_requests||0}}</b></div></div></section></div>
+        <div class="trend-heading">
+          <div><h2>数据趋势</h2><p>按 UTC 自然日统计双向总流量</p></div>
+          <div class="trend-filters">
+            <n-select v-model:value="trendRoute" :options="trendRouteOptions" size="small" style="width:150px" />
+            <n-select v-model:value="trendDays" :options="trendDayOptions" size="small" style="width:110px" />
+          </div>
+        </div>
+        <div class="trend-grid"><section class="panel trend-card"><div class="panel-heading"><div><h3>双向消耗流量</h3><span>最近 {{trendDays}} 个有数据的日期</span></div><strong class="mono-num">{{bytes(trendTotal)}}</strong></div><div v-if="barData.length" class="chart chart-bars"><div v-for="[d,n] in barData" :key="d" class="bar-column"><div :style="{height:Math.max(5,150*n/Math.max(...barData.map(x=>x[1]),1))+'px'}"></div><small>{{d.slice(5)}}</small></div></div><div v-else class="empty"><div><UiIcon name="traffic" /></div><h4>等待第一段播放</h4><p>通过代理路由访问媒体后，这里将显示真实流量。</p></div></section><section class="panel trend-card"><div class="panel-heading"><div><h3>请求</h3><span>控制服务器累计请求</span></div><strong class="mono-num">{{overview.requests||0}} 次</strong></div><div class="request-summary"><UiIcon name="traffic" /><strong class="mono-num">{{overview.requests||0}}<small>累计请求</small></strong></div><small class="chart-caption">累计计数 · 暂无历史趋势数据</small></section><section class="panel trend-card"><div class="panel-heading"><div><h3>连接概况</h3><span>实时节点与路由状态</span></div><strong class="mono-num">{{routes.filter(r=>r.enabled).length}} 路由</strong></div><div class="health-list"><div><span class="health-dot green"></span><span>在线中转节点</span><b class="mono-num">{{nodes.filter(online).length}} / {{nodes.length}}</b></div><div><span class="health-dot blue"></span><span>启用源站</span><b class="mono-num">{{upstreams.filter(u=>u.enabled).length}} / {{upstreams.length}}</b></div><div><span class="health-dot amber"></span><span>当前代理请求</span><b class="mono-num">{{overview.active_requests||0}}</b></div></div></section></div>
         <div class="dashboard-bottom"><section class="panel status-summary"><div class="panel-heading"><h3>最近会话</h3><n-button text @click="page='sessions'">查看全部 →</n-button></div><n-data-table :columns="sessionColumns" :data="sessions.slice(0,4)" :bordered="false" class="session-summary" :table-layout="'fixed'" /></section><section class="panel status-summary"><div class="panel-heading"><h3>系统状态</h3><span class="pill">正常</span></div><div class="system-status-row"><span>诊断记录</span><b>{{diagnostics.length}} 条</b></div><div class="system-status-row"><span>配置版本</span><b>v{{overview.version||'—'}}</b></div><div class="system-status-row"><span>控制平面</span><b class="text-success">在线</b></div></section></div>
       </template>
-      <section v-if="page==='upstreams'" class="panel"><responsive-table :columns="upstreamColumns" :data="adminUpstreams" :bordered="false" /></section>
-      <section v-if="page==='routes'" class="panel"><responsive-table :columns="routeColumns" :data="routes" :bordered="false" /></section>
-      <template v-if="page==='user-sources' && admin"><UserSources /></template>
-      <template v-if="page==='relays'"><div v-if="!nodes.length" class="panel empty"><div>⬡</div><h4>还没有中转节点</h4><p>生成一次性注册令牌，在你的另一台服务器上启动 Relay Agent。</p></div><div class="node-grid"><article v-for="n in nodes" :key="n.id" class="panel node-card"><div class="panel-heading"><h3>{{n.name}}</h3><n-tag :type="online(n)?'success':'default'" :bordered="false">{{!n.enabled?'已停用':online(n)?'在线':'离线'}}</n-tag></div><p>{{n.endpoint}}</p><div class="connection-row"><span>活跃连接</span><b>{{n.active_sessions}}</b></div><small>最近心跳：{{date(n.last_seen)}}</small><div v-if="admin" class="node-actions"><n-button size="small" @click="toggleNode(n)">{{n.enabled?'停用':'启用'}}</n-button><n-button size="small" type="error" quaternary @click="remove('relays',n.id)">删除</n-button></div></article></div></template>
+      <section v-if="page==='upstreams'" class="panel"><div class="panel-heading"><div><h3>我的源站</h3><span>管理员添加的 Emby 源站，可用于自用直通或分发给订阅用户</span></div></div><responsive-table :columns="upstreamColumns" :data="adminUpstreams" :bordered="false" /></section>
+      <template v-if="page==='routes'">
+        <div v-if="!routeTrafficTotals.length" class="panel empty"><div>⬡</div><h4>还没有代理路由</h4><p>点击上方「新建路由」或回到概览使用「一键接入 Emby」。</p></div>
+        <div v-else class="vioran-grid">
+          <article v-for="item in routeTrafficTotals" :key="item.route.id" class="vioran-card" :class="{'is-live': item.activeCount > 0 && item.route.enabled}">
+            <div class="vioran-card-head">
+              <div class="vioran-title">
+                <span class="v-dot" :class="item.route.enabled ? (item.activeCount > 0 ? 'live' : 'on') : 'off'"></span>
+                <strong>{{item.route.alias}}</strong>
+                <span class="v-sub">{{item.upstreamName}}</span>
+              </div>
+              <div class="v-badges">
+                <span class="v-chip">{{item.relayName}}</span>
+                <span v-if="item.activeCount > 0" class="v-chip live-chip">● {{item.activeCount}} 路播放</span>
+              </div>
+            </div>
+            <div class="vioran-metrics">
+              <div><small>累计双向流量</small><strong class="mono-big">{{bytes(item.total)}}</strong></div>
+              <div><small>每日配额 / 限速</small><strong class="mono-mid">{{item.route.daily_quota ? bytes(item.route.daily_quota) : '不限'}} · {{item.route.rate_bps ? (item.route.rate_bps/MB).toFixed(0)+'MB/s' : '不限'}}</strong></div>
+            </div>
+            <div class="v-bar"><span :style="{width: Math.min(100, Math.max(item.total > 0 ? 4 : 0, Math.round(item.total / maxRouteTraffic * 100))) + '%'}"></span></div>
+            <div class="v-path-pill"><code>{{origin}}/r/{{item.route.alias}}/…</code></div>
+            <div v-if="admin" class="v-actions">
+              <n-button size="small" type="primary" secondary @click="manageKeys(item.route)">访问地址</n-button>
+              <n-button size="small" quaternary @click="open('route', item.route)">编辑</n-button>
+              <n-button size="small" type="error" quaternary @click="remove('routes', item.route.id)">删除</n-button>
+            </div>
+          </article>
+        </div>
+      </template>
+      <template v-if="page==='user-sources' && admin"><section class="panel" style="margin-bottom:16px"><div class="panel-heading"><div><h3>用户自助源站</h3><span>订阅用户在用户中心自行接入的私有 Emby，管理员可在此审阅或停用</span></div></div></section><UserSources /></template>
+      <template v-if="page==='relays'"><div v-if="!nodes.length" class="panel empty"><div>⬡</div><h4>还没有中转节点</h4><p>生成一次性注册令牌，在你的另一台服务器上启动 Relay Agent。</p></div><div class="node-grid"><article v-for="n in nodes" :key="n.id" class="panel node-card vioran-card" :class="{'is-live': online(n)}"><div class="panel-heading"><h3>{{n.name}}</h3><n-tag :type="online(n)?'success':'default'" :bordered="false">{{!n.enabled?'已停用':online(n)?'在线':'离线'}}</n-tag></div><p class="v-path-pill"><code>{{n.endpoint}}</code></p><div class="connection-row"><span>活跃连接</span><b class="mono-num">{{n.active_sessions}}</b></div><small>最近心跳：{{date(n.last_seen)}}</small><div v-if="admin" class="node-actions"><n-button size="small" @click="toggleNode(n)">{{n.enabled?'停用':'启用'}}</n-button><n-button size="small" type="error" quaternary @click="remove('relays',n.id)">删除</n-button></div></article></div></template>
       <section v-if="page==='sessions'" class="panel"><div class="panel-heading"><h3>最近 100 个请求会话</h3><span>点击查看 IP、客户端与流量 · 全部节点</span></div><n-data-table :columns="sessionColumns" :data="sessions" :bordered="false" :pagination="{pageSize:15}" class="session-summary" :table-layout="'fixed'" /></section>
       <DeviceManagement v-if="page==='devices'&&admin" :upstreams="upstreams" :routes="routes" @changed="run(refresh)" />
       <AccessSubscriptions v-if="page==='subscriptions'&&admin" :routes="routes" :nodes="nodes" />
-<section v-if="page==='traffic'" class="panel"><div class="panel-heading"><h3>客户端流量（最近 100 个请求会话）</h3><span>仅当前会话样本，不是完整历史流量</span></div><responsive-table :data="clientTraffic" :columns="[{title:'客户端 IP',key:'ip'},{title:'客户端',key:'app'},{title:'请求数',key:'count',width:100,align:'right'},{title:'发送流量',key:'bytes',width:140,align:'right',render:(r:any)=>bytes(r.bytes)}]" :pagination="{pageSize:10}" /></section>
-<section v-if="page==='traffic'" class="panel"><div class="panel-heading"><h3>每日流量记录</h3><span>UTC · 不含网络协议开销</span></div><responsive-table :columns="trafficColumns" :data="traffic" :bordered="false" :pagination="{pageSize:20}" /></section>
+<section v-if="page==='traffic'" class="panel">
+  <div class="panel-heading"><div><h3>各路由累计双向流量</h3><span>所有保留记录合计（入站 + 出站）</span></div></div>
+  <div v-if="routeTrafficTotals.length" class="vioran-grid" style="padding:0 20px 20px">
+    <article v-for="item in routeTrafficTotals" :key="item.route.id" class="vioran-card compact">
+      <div class="vioran-card-head"><strong>{{item.route.alias}}</strong><span class="v-chip">{{item.relayName}}</span></div>
+      <div class="mono-big" style="margin:8px 0">{{bytes(item.total)}}</div>
+      <div class="v-bar"><span :style="{width: Math.min(100, Math.max(item.total > 0 ? 4 : 0, Math.round(item.total / maxRouteTraffic * 100))) + '%'}"></span></div>
+      <small class="v-sub" style="display:block;margin-top:8px">{{item.upstreamName}}</small>
+    </article>
+  </div>
+</section>
+<section v-if="page==='traffic'" class="panel"><div class="panel-heading"><div><h3>每日双向流量记录</h3><span>UTC 自然日 · 仅展示双向总流量</span></div><n-select v-model:value="trafficRouteFilter" :options="trendRouteOptions" size="small" style="width:170px" /></div><responsive-table :columns="trafficColumns" :data="filteredTraffic" :bordered="false" :pagination="{pageSize:20}" /></section>
       <section v-if="page==='audit'" class="panel"><responsive-table :columns="auditColumns" :data="audit" :bordered="false" :pagination="{pageSize:20}" /></section>
-      <template v-if="page==='diagnostics'"><section class="panel diagnostics-panel"><div class="panel-heading"><h3>请求错误诊断</h3><span>点击查看完整诊断 · 最近 100 条 / 每节点保留 1000 条</span></div><div class="diagnostics-controls"><n-select v-model:value="diagnosticNode" :options="diagnosticNodeOptions" placeholder="选择节点" style="width:240px;max-width:100%" /><n-button size="small" @click="run(refreshDiagnostics)">刷新</n-button></div><p class="diagnostics-note">中转诊断每 15 秒分批同步；断线后恢复补传。仅记录失败请求及 Agent 同步错误。</p><n-data-table :data="diagnostics" :columns="diagnosticColumns" :pagination="{pageSize:15}" class="diagnostic-summary" /></section></template><template v-if="page==='settings'"><section class="panel security-panel"><h3>双因素认证</h3><p>使用认证器应用保护管理账户。更新设置后需要重新登录。</p><n-tag :type="me.totp_enabled?'success':'default'">{{me.totp_enabled?'TOTP 已开启':'TOTP 未开启'}}</n-tag><div class="security-form"><n-input v-model:value="totpPassword" type="password" placeholder="当前密码" /><n-button v-if="!me.totp_enabled && !totpSecret" :disabled="!totpPassword" @click="setupTOTP">配置认证器</n-button><small v-if="!totpPassword && !me.totp_enabled">请先输入当前账户密码</small><template v-if="totpSecret"><n-alert type="info">使用 Google Authenticator（谷歌身份验证器）扫描下方二维码，或手动添加密钥（基于时间）：<code>{{totpSecret}}</code></n-alert><n-qr-code :value="totpURI" :size="200" /></template><n-input v-if="totpSecret||me.totp_enabled" v-model:value="totpCode" placeholder="6 位动态验证码" /><n-button v-if="totpSecret||me.totp_enabled" :type="me.totp_enabled?'error':'primary'" @click="changeTOTP(me!.totp_enabled?'disable':'enable')">{{me.totp_enabled?'关闭 TOTP':'验证并启用'}}</n-button></div></section><section class="panel security-panel"><h3>修改自己的密码</h3><p>修改后所有登录会话将失效，需要重新登录。</p><div class="security-form"><n-input v-model:value="currentPassword" type="password" placeholder="当前密码" /><n-input v-model:value="nextPassword" type="password" placeholder="新密码（8–72 字节）" /><n-button type="primary" :disabled="!currentPassword||!nextPassword" @click="changeOwnPassword">修改密码</n-button></div></section><section v-if="admin" class="panel"><div class="panel-heading"><h3>管理账户</h3><n-button size="small" @click="open('user')">＋ 添加账户</n-button></div><responsive-table :columns="userColumns" :data="users" :bordered="false" /></section></template>
+      <template v-if="page==='diagnostics'"><section class="panel diagnostics-panel"><div class="panel-heading"><div><h3>请求错误诊断</h3><span>最近 100 条 / 每节点保留 1000 条</span></div><n-button v-if="admin && diagnostics.length" size="small" type="error" secondary @click="clearDiagnostics">清空记录</n-button></div><div class="diagnostics-controls"><n-select v-model:value="diagnosticNode" :options="diagnosticNodeOptions" placeholder="选择节点" style="width:180px;max-width:100%" /><div class="seg-pills"><button type="button" :class="{active:diagnosticStatus==='all'}" @click="diagnosticStatus='all'">全部 ({{diagnostics.length}})</button><button type="button" :class="{active:diagnosticStatus==='5xx'}" @click="diagnosticStatus='5xx'">仅 5xx ({{diagnostics.filter(x=>x.status>=500).length}})</button><button type="button" :class="{active:diagnosticStatus==='4xx'}" @click="diagnosticStatus='4xx'">仅 4xx ({{diagnostics.filter(x=>x.status>=400&&x.status<500).length}})</button></div><n-input v-model:value="diagnosticSearch" clearable size="small" placeholder="搜索原因 / 路径 / 路由" style="width:220px;max-width:100%" /><n-button size="small" @click="run(refreshDiagnostics)">刷新</n-button></div><p class="diagnostics-note">中转诊断每 15 秒分批同步；仅记录失败请求及 Agent 同步错误。</p><n-data-table :data="filteredDiagnostics" :columns="diagnosticColumns" :pagination="{pageSize:15}" class="diagnostic-summary" /></section></template><template v-if="page==='settings'"><section class="panel security-panel"><h3>双因素认证</h3><p>使用认证器应用保护管理账户。更新设置后需要重新登录。</p><n-tag :type="me.totp_enabled?'success':'default'">{{me.totp_enabled?'TOTP 已开启':'TOTP 未开启'}}</n-tag><div class="security-form"><n-input v-model:value="totpPassword" type="password" placeholder="当前密码" /><n-button v-if="!me.totp_enabled && !totpSecret" :disabled="!totpPassword" @click="setupTOTP">配置认证器</n-button><small v-if="!totpPassword && !me.totp_enabled">请先输入当前账户密码</small><template v-if="totpSecret"><n-alert type="info">使用 Google Authenticator（谷歌身份验证器）扫描下方二维码，或手动添加密钥（基于时间）：<code>{{totpSecret}}</code></n-alert><n-qr-code :value="totpURI" :size="200" /></template><n-input v-if="totpSecret||me.totp_enabled" v-model:value="totpCode" placeholder="6 位动态验证码" /><n-button v-if="totpSecret||me.totp_enabled" :type="me.totp_enabled?'error':'primary'" @click="changeTOTP(me!.totp_enabled?'disable':'enable')">{{me.totp_enabled?'关闭 TOTP':'验证并启用'}}</n-button></div></section><section class="panel security-panel"><h3>修改自己的密码</h3><p>修改后所有登录会话将失效，需要重新登录。</p><div class="security-form"><n-input v-model:value="currentPassword" type="password" placeholder="当前密码" /><n-input v-model:value="nextPassword" type="password" placeholder="新密码（8–72 字节）" /><n-button type="primary" :disabled="!currentPassword||!nextPassword" @click="changeOwnPassword">修改密码</n-button></div></section><section v-if="admin" class="panel"><div class="panel-heading"><h3>管理账户</h3><n-button size="small" @click="open('user')">＋ 添加账户</n-button></div><responsive-table :columns="userColumns" :data="users" :bordered="false" /></section></template>
       <footer>EmbyRelay <span>自托管媒体中转平台</span><span>数据每 15 秒刷新</span></footer>
       </div>
       <GithubFooter />
@@ -269,6 +371,16 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
           </div>
         </n-form-item>
         <n-form-item label="分配中转线路"><n-select v-model:value="quickForm.relay_id" :options="[{label:'控制端本机中转',value:''},{label:'自动选择在线节点',value:'auto'},...nodes.map(n=>({label:n.name+(online(n)?'（在线）':'（离线）'),value:n.id}))]" /></n-form-item>
+        <n-form-item label="认证方式">
+          <div class="mode-cards">
+            <button type="button" class="mode-card" :class="{active:quickForm.auth_mode==='passthrough'}" @click="quickForm.auth_mode='passthrough'"><b>直通登录（自用推荐）</b><small>不在后台存密码，播放器里自己输 Emby 账密</small></button>
+            <button type="button" class="mode-card" :class="{active:quickForm.auth_mode==='managed'}" @click="quickForm.auth_mode='managed'"><b>托管登录（分享/隐藏密码）</b><small>后台加密保存真实账密，对外发中转账号</small></button>
+          </div>
+        </n-form-item>
+        <template v-if="quickForm.auth_mode==='managed'">
+          <n-form-item label="真实 Emby 用户名"><n-input v-model:value="quickForm.emby_username" autocomplete="off" placeholder="输入 Emby 源站用户名" /></n-form-item>
+          <n-form-item label="真实 Emby 密码（加密保存）"><n-input v-model:value="quickForm.emby_password" type="password" show-password-on="click" autocomplete="new-password" placeholder="输入 Emby 源站密码" /></n-form-item>
+        </template>
         <Transition name="feedback"><n-alert v-if="error" type="error">{{error}}</n-alert></Transition>
         <div class="modal-footer"><n-button @click="quickModal=false">取消</n-button><n-button type="primary" :loading="busy" @click="submitQuickSetup">一键创建并生成播放地址</n-button></div>
       </n-form>
@@ -288,13 +400,20 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
       <n-form-item label="源站名称"><n-input v-model:value="edit.name" placeholder="例如：家庭 Emby" /></n-form-item>
       <n-form-item label="Emby 地址"><n-input v-model:value="edit.base_url" placeholder="emby.example.com 或 https://emby.example.com:8920" /></n-form-item>
       <p class="form-tip">支持粘贴域名、IP 或完整地址；未填协议默认 HTTPS，保存时自动补全。</p>
+      <n-form-item label="认证方式">
+        <div class="mode-cards">
+          <button type="button" class="mode-card" :class="{active:edit.auth_mode==='passthrough'}" @click="edit.auth_mode='passthrough'"><b>直通登录（自用推荐）</b><small>不存源站密码，播放器自行登录</small></button>
+          <button type="button" class="mode-card" :class="{active:edit.auth_mode==='managed'}" @click="edit.auth_mode='managed'"><b>托管登录（分发/隐藏密码）</b><small>加密存真实账密，供订阅账号代登录</small></button>
+        </div>
+      </n-form-item>
+      <template v-if="edit.auth_mode==='managed'">
+        <n-form-item label="Emby 用户名"><n-input v-model:value="edit.emby_username" autocomplete="off" :placeholder="edit.has_credentials?'留空保留已保存用户名':'输入 Emby 源站用户名'" /></n-form-item>
+        <n-form-item label="Emby 密码（加密保存）"><n-input v-model:value="edit.emby_password" type="password" autocomplete="new-password" show-password-on="click" :placeholder="edit.has_credentials?'留空保留已保存密码':'输入 Emby 源站密码'" /></n-form-item>
+        <p v-if="edit.has_credentials" class="form-tip">已保存源站账号。切换回「直通登录」并保存将清除已存凭据。</p>
+      </template>
       <details class="advanced-box">
-        <summary>高级选项（源站账号、私网 CIDR 白名单）</summary>
+        <summary>高级选项（私网 CIDR 白名单）</summary>
         <div class="advanced-body">
-          <n-form-item label="Emby 用户名（可选，供订阅模式代登录）"><n-input v-model:value="edit.emby_username" autocomplete="off" placeholder="编辑时留空保留已保存用户名" /></n-form-item>
-          <n-form-item label="Emby 密码（可选，加密保存）"><n-input v-model:value="edit.emby_password" type="password" autocomplete="new-password" show-password-on="click" placeholder="编辑时留空保留已保存密码" /></n-form-item>
-          <p v-if="edit.has_credentials" class="form-tip">已保存源站账号。订阅访问账号可使用该账号登录源站。</p>
-          <n-form-item v-if="edit.has_credentials" label="清除已保存的 Emby 账号密码"><n-switch v-model:value="edit.clear_credentials" /></n-form-item>
           <n-form-item label="回源私网白名单（CIDR，逗号分隔）"><n-input v-model:value="edit.cidrs" placeholder="192.168.1.20/32" /></n-form-item>
         </div>
       </details>
@@ -343,12 +462,14 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
  <Transition name="feedback"><n-alert v-if="error" type="error" style="margin-bottom:16px">{{error}}</n-alert></Transition>
  <n-tag :type="selectedDiagnostic.status>=500?'error':'warning'">HTTP {{selectedDiagnostic.status}}</n-tag>
  <h3 class="diagnostic-reason">{{selectedDiagnostic.reason||'旧记录未保存具体原因'}}</h3>
+ <n-alert :type="selectedDiagnostic.status>=500?'error':'warning'" title="处理建议" style="margin:12px 0 18px">{{selectedDetails.advice||'检查源站连通性、账号授权和路由配置；可复制诊断信息供排查。'}}</n-alert>
  <dl class="diagnostic-fields">
  <dt>服务器节点</dt><dd>{{diagnosticNodeName(selectedDiagnostic)}}<small v-if="selectedDiagnostic.node_id">{{selectedDiagnostic.node_id}}</small></dd>
  <dt>时间 / 来源</dt><dd>{{date(selectedDiagnostic.created_at)}} · {{selectedDiagnostic.source==='upstream'?'回源阶段':selectedDiagnostic.source==='agent'?'Agent 同步':'本机处理'}}</dd>
  <dt>请求方法 / 路由 / 耗时</dt><dd>{{selectedDiagnostic.method||'—'}} · {{selectedDetails.route||'—'}} · {{selectedDetails.duration_ms??'—'}} ms</dd>
  <dt>入站路径（脱敏）</dt><dd>{{selectedDiagnostic.path||'—'}}</dd>
  <dt>回源相对路径</dt><dd>{{selectedDetails.upstream_path||'—'}}</dd>
+ <dt>跳转目标</dt><dd>{{selectedDetails.target||'无记录'}}</dd>
  <template v-if="selectedDetails.auth">
  <dt>请求用途</dt><dd>{{selectedDetails.auth.operation==='playback_progress'?'播放进度上报':'其他请求'}}</dd>
  <dt>入站认证相关字段</dt><dd>{{selectedDetails.auth.inbound_fields?.join('、')||'未发现常见认证字段'}}</dd>
@@ -356,8 +477,6 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
  <dt>本次请求观察到的跳转</dt><dd>{{selectedDetails.auth.redirect_origins?.join(' → ')||'未观察到跳转'}}<small>不包含播放器此前请求的跳转。</small></dd>
  </template>
  <template v-if="selectedDetails.device_identity"><dt>设备身份模式 / 来源</dt><dd>{{selectedDetails.device_identity.mode}} / {{selectedDetails.device_identity.scope}}</dd><dt>原始 / 上游设备 ID</dt><dd>{{selectedDetails.device_identity.original.id}}<br />{{selectedDetails.device_identity.applied.id}}</dd></template>
- <dt>跳转目标</dt><dd>{{selectedDetails.target||'无记录'}}</dd>
- <dt>处理建议</dt><dd>{{selectedDetails.advice||'检查源站连通性、账号授权和路由配置；复制诊断供排查。'}}</dd>
  <dt>请求 ID</dt><dd>{{selectedDiagnostic.id}}</dd>
  </dl></template>
  <template #footer><div v-if="selectedDiagnostic" class="diagnostic-detail-actions">

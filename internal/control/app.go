@@ -442,6 +442,26 @@ func (a *App) admin(w http.ResponseWriter, r *http.Request, user User) {
 		} else {
 			a.queryRows(w, query+" ORDER BY created_at DESC,id DESC LIMIT ?", intParam(r, "limit", 100))
 		}
+	case p == "diagnostics" && r.Method == "DELETE":
+		if user.Role != "admin" {
+			apiError(w, 403, "admin required")
+			return
+		}
+		node := r.URL.Query().Get("node_id")
+		var err error
+		if node == "local" {
+			_, err = a.Store.DB.Exec("DELETE FROM request_diagnostics WHERE node_id=''")
+		} else if node != "" {
+			_, err = a.Store.DB.Exec("DELETE FROM request_diagnostics WHERE node_id=?", node)
+		} else {
+			_, err = a.Store.DB.Exec("DELETE FROM request_diagnostics")
+		}
+		if err != nil {
+			apiError(w, 500, "storage unavailable")
+			return
+		}
+		a.Store.Audit(user.ID, "diagnostics_cleared", node)
+		writeJSON(w, 200, map[string]bool{"ok": true})
 	case p == "audit" && r.Method == "GET":
 		a.queryRows(w, "SELECT id,actor_id,action,target,created_at FROM audit_logs ORDER BY id DESC LIMIT ?", intParam(r, "limit", 100))
 	case p == "overview" && r.Method == "GET":

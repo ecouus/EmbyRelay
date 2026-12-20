@@ -222,3 +222,55 @@ nav i{font-size:18px}.sidebar-bottom{padding:22px 12px 14px;font-size:12px}.side
 .key-btn-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .enroll-steps{margin:0 0 16px;padding-left:20px;color:var(--text);font-size:13px;line-height:1.8}
 .enroll-steps li{margin-bottom:4px}
+
+/* === Vioran-inspired restrained industrial monochrome & live-glow aesthetic === */
+:root{--bg:#f3f4f6;--surface:#ffffff;--card:#ffffff;--line:rgba(17,24,39,.09);--accent:#16a34a;--v-rivet:rgba(17,24,39,.18);--v-glow:rgba(22,163,74,.22)}
+:root[data-theme="dark"]{--bg:#111315;--surface:#181b1e;--card:#181b1e;--line:rgba(255,255,255,.09);--accent:#22c55e;--v-rivet:rgba(255,255,255,.22);--v-glow:rgba(34,197,94,.28)}
+.mono-num,.mono-big,.mono-mid{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-variant-numeric:tabular-nums}
+.mono-big{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.mono-mid{font-size:14px;font-weight:600;line-height:1.35}
+
+/* Restrain rainbow overview metric cards into crisp Vioran neutral cards with subtle corner rivets */
+.dashboard-stats .metric-card{position:relative;background:var(--card)!important;border:1px solid var(--line)!important;box-shadow:none!important}
+.dashboard-stats .metric-card::before,.dashboard-stats .metric-card::after,.vioran-card::before,.vioran-card::after{content:'';position:absolute;left:9px;right:9px;height:4px;pointer-events:none;background:radial-gradient(circle,var(--v-rivet) 1.5px,transparent 1.7px) left center/4px 4px no-repeat,radial-gradient(circle,var(--v-rivet) 1.5px,transparent 1.7px) right center/4px 4px no-repeat}
+.dashboard-stats .metric-card::before,.vioran-card::before{top:9px}
+.dashboard-stats .metric-card::after,.vioran-card::after{bottom:9px}
+.dashboard-stats .metric-card strong{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--text)!important}
+.dashboard-stats .metric-card i{color:var(--muted)!important;background:rgba(128,128,128,.08)!important}
+.dashboard-stats .metric-card.metric-green i{color:var(--accent)!important;background:rgba(34,197,94,.12)!important}
+
+.vioran-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:16px}
+.vioran-card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px;transition:border-color .2s,box-shadow .2s}
+.vioran-card.compact{padding:16px 18px}
+.vioran-card.is-live{border-color:rgba(34,197,94,.55);box-shadow:0 0 0 1px rgba(34,197,94,.18),0 0 26px -4px var(--v-glow)}
+.vioran-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.vioran-title{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.vioran-title strong{font-size:15px}
+.v-sub{font-size:12px;color:var(--muted)}
+.v-dot{width:8px;height:8px;border-radius:999px;flex-shrink:0}
+.v-dot.live{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.v-dot.on{background:#6b7280}
+.v-dot.off{background:#ef4444;opacity:.6}
+.v-badges{display:flex;gap:6px;flex-wrap:wrap}
+.v-chip{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:rgba(128,128,128,.06);white-space:nowrap}
+.v-chip.live-chip{color:var(--accent);border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.1)}
+.vioran-metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.vioran-metrics small{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+.v-bar{height:5px;border-radius:999px;background:rgba(128,128,128,.16);overflow:hidden}
+.v-bar>span{display:block;height:100%;border-radius:999px;background:var(--text);transition:width .3s}
+.vioran-card.is-live .v-bar>span{background:var(--accent)}
+.v-path-pill{margin:12px 0 0;padding:7px 11px;border-radius:10px;background:rgba(128,128,128,.07);border:1px solid var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v-path-pill code{font-size:12px;color:var(--muted);background:transparent;padding:0}
+.v-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+
+.mode-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.mode-card{text-align:left;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer;transition:.15s}
+.mode-card b{display:block;font-size:13px;margin-bottom:3px}
+.mode-card small{display:block;font-size:11px;color:var(--muted);line-height:1.45}
+.mode-card.active{border-color:var(--accent);background:rgba(34,197,94,.08)}
+@media(max-width:560px){.mode-cards{grid-template-columns:1fr}}
+
+.seg-pills{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:2px;background:rgba(128,128,128,.05)}
+.seg-pills button{border:0;background:transparent;color:var(--muted);font-size:12px;padding:4px 10px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.seg-pills button.active{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.diagnostics-controls{flex-wrap:wrap}
