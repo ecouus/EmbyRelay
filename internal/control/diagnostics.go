@@ -42,10 +42,13 @@ func (w *diagnosticWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 func (w *diagnosticWriter) Flush() {
+	_ = w.FlushError()
+}
+func (w *diagnosticWriter) FlushError() error {
 	if w.status == 0 {
 		w.WriteHeader(200)
 	}
-	_ = http.NewResponseController(w.ResponseWriter).Flush()
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 func (w *diagnosticWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return http.NewResponseController(w.ResponseWriter).Hijack()

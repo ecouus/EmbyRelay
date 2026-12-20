@@ -12,8 +12,16 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+var mediaBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 256*1024)
+		return &b
+	},
+}
 
 // PlaybackCSP makes upstream documents opaque and disables active content,
 // including HTML and SVG served from the same origin as the administration UI.
@@ -146,12 +154,49 @@ func rangeInfo(v string) (start, end, total int64, err error) {
 }
 func strongETag(v string) bool { return len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' }
 
-// timedRead measures only blocked upstream reads, not time spent writing to a
-// slow downstream. Cancelling the request unblocks net/http body reads.
-func timedRead(body io.Reader, b []byte, cancel context.CancelFunc, timeout time.Duration) (int, error) {
-	timer := time.AfterFunc(timeout, cancel)
-	defer timer.Stop()
-	return body.Read(b)
+// readTimer reuses a single time.Timer per stream to bound blocked upstream reads
+// without allocating a new timer on every Read call.
+type readTimer struct {
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func newReadTimer(timeout time.Duration) *readTimer {
+	rt := &readTimer{timeout: timeout}
+	rt.timer = time.AfterFunc(time.Hour, func() {
+		rt.mu.Lock()
+		fn := rt.cancel
+		rt.mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	})
+	rt.timer.Stop()
+	return rt
+}
+
+func (rt *readTimer) read(body io.Reader, b []byte, cancel context.CancelFunc) (int, error) {
+	rt.mu.Lock()
+	rt.cancel = cancel
+	rt.timer.Reset(rt.timeout)
+	rt.mu.Unlock()
+
+	n, err := body.Read(b)
+
+	rt.mu.Lock()
+	rt.cancel = nil
+	rt.timer.Stop()
+	rt.mu.Unlock()
+	return n, err
+}
+
+func (rt *readTimer) close() {
+	rt.mu.Lock()
+	rt.cancel = nil
+	rt.timer.Stop()
+	rt.mu.Unlock()
 }
 func (g *Gateway) stream(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
@@ -214,13 +259,20 @@ func (g *Gateway) stream(w http.ResponseWriter, r *http.Request) {
 	reportStatus(r.Context(), resp.StatusCode)
 	w.WriteHeader(resp.StatusCode)
 	next := start
-	buf := make([]byte, 256*1024)
+	bufPtr := mediaBufPool.Get().(*[]byte)
+	buf := *bufPtr
+	defer mediaBufPool.Put(bufPtr)
+	rt := newReadTimer(g.cfg.ReadTimeout)
+	defer rt.close()
+	rc := http.NewResponseController(w)
+	unflushed := 0
+	var lastFlush time.Time
 	attempts := 0
 	failedProgress := 0
 	lastProgress := start
 	var resumeTimes []time.Time
 	for {
-		n, readErr := timedRead(resp.Body, buf, attemptCancel, g.cfg.ReadTimeout)
+		n, readErr := rt.read(resp.Body, buf, attemptCancel)
 		if n > 0 {
 			if end >= 0 && (resp.StatusCode == 200 || resp.StatusCode == 206) && int64(n) > end-next {
 				panic(http.ErrAbortHandler)
@@ -230,9 +282,20 @@ func (g *Gateway) stream(w http.ResponseWriter, r *http.Request) {
 			if writeErr != nil || written != n {
 				return
 			}
-			if err := http.NewResponseController(w).Flush(); err != nil {
+			unflushed += written
+			if unflushed >= 64*1024 || readErr != nil || (end >= 0 && next == end) || time.Since(lastFlush) >= 50*time.Millisecond {
+				if err := rc.Flush(); err != nil {
+					return
+				}
+				unflushed = 0
+				lastFlush = time.Now()
+			}
+		} else if unflushed > 0 && readErr != nil {
+			if err := rc.Flush(); err != nil {
 				return
 			}
+			unflushed = 0
+			lastFlush = time.Now()
 		}
 		if end >= 0 && next == end && (resp.StatusCode == 200 || resp.StatusCode == 206) {
 			return

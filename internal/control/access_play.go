@@ -368,7 +368,7 @@ func (a *App) prepareAccess(w http.ResponseWriter, q *http.Request, rr *runtimeR
 			base.RawPath = ""
 			base.RawQuery = ""
 			cacheKey := fmt.Sprintf("%d:%s:%s://%s:%v:%d", a.state.Load().snapshot.Version, rr.route.ID, base.Scheme, base.Host, upstream.AllowedCIDRs, rr.route.MaxConcurrent)
-			gateway = a.mediaGateway(cacheKey, proxy.Config{Upstream: &base, Network: policy, TrustedAuth: true, AutoMediaRedirect: true, Mode: "proxy", MaxConcurrent: rr.route.MaxConcurrent})
+			gateway = a.mediaGateway(cacheKey, proxy.Config{Upstream: &base, Network: policy, TrustedAuth: true, AutoMediaRedirect: true, Mode: "proxy", MaxConcurrent: rr.route.MaxConcurrent, MaxResumes: 32})
 		}
 		q = q.WithContext(proxy.WithForcedMedia(requestContext))
 	}

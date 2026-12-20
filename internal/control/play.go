@@ -99,8 +99,7 @@ func (a *App) play(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	mw := &meterWriter{ResponseWriter: w, app: a, route: rr.route, usage: rr.usage, ctx: ctx, session: session, status: "completed"}
 	if accessKey.AccountID == "" && r.Method == http.MethodGet {
-		path := strings.ToLower(r.URL.Path)
-		mw.stream = (strings.Contains(path, "/videos/") || strings.Contains(path, "/audio/")) && strings.Contains(path, "/stream")
+		mw.stream = isRouteStreamPath(r.URL.Path)
 	}
 	completed := false
 	defer func() {
@@ -408,7 +407,6 @@ func (w *meterWriter) flushIngress() {
 }
 func (w *meterWriter) record(n, reserved int, credit bool) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.bytes += int64(n)
 	if credit {
 		w.accessCredit -= int64(n)
@@ -424,10 +422,26 @@ func (w *meterWriter) record(n, reserved int, credit bool) {
 			w.accessRefund += int64(reserved - n)
 		}
 	}
-	if time.Since(w.lastProgress) >= time.Second {
-		w.app.Store.DB.Exec("UPDATE stream_sessions SET bytes_sent=? WHERE id=?", w.bytes, w.session)
+	shouldUpdate := time.Since(w.lastProgress) >= time.Second
+	bytes := w.bytes
+	if shouldUpdate {
 		w.lastProgress = time.Now()
 	}
+	w.mu.Unlock()
+	if shouldUpdate {
+		w.app.Store.DB.Exec("UPDATE stream_sessions SET bytes_sent=? WHERE id=?", bytes, w.session)
+	}
+}
+func isRouteStreamPath(raw string) bool {
+	p := strings.ToLower(raw)
+	if strings.Contains(p, "/videos/") || strings.Contains(p, "/audio/") {
+		if strings.Contains(p, "/stream") || strings.Contains(p, "/original") || strings.Contains(p, "/hls") ||
+			strings.HasSuffix(p, ".ts") || strings.HasSuffix(p, ".m4s") || strings.HasSuffix(p, ".mp4") ||
+			strings.HasSuffix(p, ".mkv") || strings.HasSuffix(p, ".webm") || strings.HasSuffix(p, ".m2ts") {
+			return true
+		}
+	}
+	return strings.HasSuffix(p, "/download")
 }
 func (w *meterWriter) Write(b []byte) (int, error) {
 	total := 0
@@ -436,6 +450,15 @@ func (w *meterWriter) Write(b []byte) (int, error) {
 		chunk := 32 * 1024
 		if w.stream {
 			chunk = 256 * 1024
+		} else {
+			w.mu.Lock()
+			sent := w.bytes
+			w.mu.Unlock()
+			if sent >= 256*1024 {
+				chunk = 256 * 1024
+			} else if sent >= 64*1024 {
+				chunk = 128 * 1024
+			}
 		}
 		if w.accessRate > 0 {
 			chunk = min(chunk, accessPaceChunk(w.accessRate))
@@ -490,12 +513,17 @@ func (w *meterWriter) Write(b []byte) (int, error) {
 	return total, nil
 }
 func (w *meterWriter) Flush() {
+	_ = w.FlushError()
+}
+func (w *meterWriter) FlushError() error {
 	controller := http.NewResponseController(w.ResponseWriter)
 	controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	defer controller.SetWriteDeadline(time.Time{})
-	if e := http.NewResponseController(w.ResponseWriter).Flush(); e != nil {
+	if e := controller.Flush(); e != nil {
 		w.setStatus("write_error")
+		return e
 	}
+	return nil
 }
 func (w *meterWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	h, ok := w.ResponseWriter.(http.Hijacker)

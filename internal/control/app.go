@@ -2,6 +2,8 @@ package control
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
 	"embyrelay/internal/database"
@@ -29,12 +31,14 @@ type App struct {
 	accessMu         sync.RWMutex
 	accountLocks     accountLocks
 	pruneMu          sync.Mutex
+	lastLeasePrune   time.Time
 	wrapBatchRetry   atomic.Int64
 	AcquireQuota     func(context.Context, Route, int64) error
 	Store            *Store
 	SecureCookies    bool
 	AgentMode        bool
 	master           []byte
+	aead             cipher.AEAD
 	signing          ed25519.PrivateKey
 	dummyHash        string
 	limiter          loginLimiter
@@ -134,16 +138,27 @@ func (a *App) trimMediaGateways() {
 }
 
 type runtimeState struct {
-	snapshot Snapshot
-	routes   map[string]*runtimeRoute
+	snapshot      Snapshot
+	routes        map[string]*runtimeRoute
+	keysByID      map[string]Key
+	routesByID    map[string]Route
+	upstreamsByID map[string]Upstream
 }
 
 func New(store *Store, master []byte, secure bool, assets fs.FS) (*App, error) {
 	if len(master) != 32 {
 		return nil, fmt.Errorf("master key must be 32 bytes")
 	}
+	block, err := aes.NewCipher(master)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
 	dummy, _ := password(ID())
-	a := &App{Store: store, SecureCookies: secure, master: master, dummyHash: dummy, usage: map[string]*routeRuntime{}}
+	a := &App{Store: store, SecureCookies: secure, master: master, aead: aead, dummyHash: dummy, usage: map[string]*routeRuntime{}}
 	if assets != nil {
 		a.ui = http.FileServer(http.FS(assets))
 	}
@@ -192,13 +207,26 @@ func (a *App) Reload() error {
 	return e
 }
 func (a *App) Apply(s Snapshot) error {
-	next := &runtimeState{snapshot: s, routes: map[string]*runtimeRoute{}}
+	next := &runtimeState{
+		snapshot:      s,
+		routes:        map[string]*runtimeRoute{},
+		keysByID:      make(map[string]Key, len(s.Keys)),
+		routesByID:    make(map[string]Route, len(s.Routes)),
+		upstreamsByID: make(map[string]Upstream, len(s.Upstreams)),
+	}
+	for _, k := range s.Keys {
+		next.keysByID[k.ID] = k
+	}
+	for _, r := range s.Routes {
+		next.routesByID[r.ID] = r
+	}
 	up := map[string]Upstream{}
 	for _, u := range s.Upstreams {
 		if e := validateUpstream(u); e != nil {
 			return e
 		}
 		up[u.ID] = u
+		next.upstreamsByID[u.ID] = u
 	}
 	a.runtimeMu.Lock()
 	defer a.runtimeMu.Unlock()

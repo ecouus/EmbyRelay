@@ -66,14 +66,22 @@ func (l *loginLimiter) fail(scope, ip, username string) {
 		entry.Count++
 		l.entries[key] = entry
 	}
-	for len(l.entries) > 10000 {
-		oldest := ""
+	if len(l.entries) > 10000 {
 		for key, entry := range l.entries {
-			if oldest == "" || entry.Since.Before(l.entries[oldest].Since) {
-				oldest = key
+			if now.Sub(entry.Since) > 5*time.Minute {
+				delete(l.entries, key)
 			}
 		}
-		delete(l.entries, oldest)
+		// If still over capacity, evict in a batch to amortize the scan instead of
+		// scanning the entire map on every subsequent failed attempt.
+		if len(l.entries) > 10000 {
+			for key := range l.entries {
+				delete(l.entries, key)
+				if len(l.entries) <= 9000 {
+					break
+				}
+			}
+		}
 	}
 }
 func limiterKeys(scope, ip, username string) []string {
@@ -252,12 +260,18 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	a.Store.Audit(u.ID, "login", u.ID)
 	writeJSON(w, 200, u)
 }
-func (a *App) seal(v string) (string, error) {
+func (a *App) gcm() (cipher.AEAD, error) {
+	if a.aead != nil {
+		return a.aead, nil
+	}
 	block, e := aes.NewCipher(a.master)
 	if e != nil {
-		return "", e
+		return nil, e
 	}
-	g, e := cipher.NewGCM(block)
+	return cipher.NewGCM(block)
+}
+func (a *App) seal(v string) (string, error) {
+	g, e := a.gcm()
 	if e != nil {
 		return "", e
 	}
@@ -272,11 +286,7 @@ func (a *App) unseal(v string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	block, e := aes.NewCipher(a.master)
-	if e != nil {
-		return "", e
-	}
-	g, e := cipher.NewGCM(block)
+	g, e := a.gcm()
 	if e != nil || len(b) < g.NonceSize() {
 		return "", fmt.Errorf("invalid encrypted secret")
 	}

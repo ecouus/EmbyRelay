@@ -79,11 +79,11 @@ func (t *policyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			resp.Body.Close()
 			return nil, redirectDenied(r.Context(), target, t.cfg.Upstream)
 		}
-		if e = t.cfg.Network.CheckURL(r.Context(), target); e != nil {
-			resp.Body.Close()
-			return nil, e
-		}
 		if media && !t.cfg.AutoMediaRedirect && (t.cfg.Mode == "redirect" || t.cfg.Mode == "auto") && !sameOrigin(target, t.cfg.Upstream) {
+			if e = t.cfg.Network.CheckURL(r.Context(), target); e != nil {
+				resp.Body.Close()
+				return nil, e
+			}
 			resp.Header.Set("Location", target.String())
 			return resp, nil
 		}

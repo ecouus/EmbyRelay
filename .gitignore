@@ -20,6 +20,7 @@ web/dist/
 identity.json
 
 __pycache__/
+.claude/
 
 # 本地服务器迁移与运维交接文档
 /CLAUDE.md

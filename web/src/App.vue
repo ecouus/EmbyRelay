@@ -35,8 +35,58 @@ const upstreams = ref<Upstream[]>([]), routes = ref<Route[]>([]), nodes = ref<No
 const adminUpstreams = computed(()=>upstreams.value.filter(source=>!source.owner_account_id))
 const userUpstreams = computed(()=>upstreams.value.filter(source=>!!source.owner_account_id))
 const sessions = ref<any[]>([]), requests = ref<any[]>([]), diagnostics = ref<any[]>([]), audit = ref<any[]>([]), users = ref<any[]>([]), overview = ref<any>({})
-const modal = ref(false), kind = ref(''), edit = ref<any>({}), keys = ref<any[]>([]), keyRoute = ref<Route|null>(null), keyExpiry = ref(30)
+const modal = ref(false), kind = ref(''), edit = ref<any>({}), keys = ref<any[]>([]), keyRoute = ref<Route|null>(null), keyExpiry = ref(0)
 const importInfo = ref<any>(null)
+const quickModal = ref(false)
+const quickForm = ref({ name: '', base_url: '', alias: '', relay_id: '', expiry_days: 0 })
+const quickResult = ref<{ url: string; alias: string; name: string } | null>(null)
+const randomAlias = () => {
+  const bytes = new Uint8Array(4)
+  crypto.getRandomValues(bytes)
+  return 'emby-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+}
+function openQuickSetup() {
+  error.value = ''
+  quickResult.value = null
+  quickForm.value = { name: '', base_url: '', alias: randomAlias(), relay_id: '', expiry_days: 0 }
+  quickModal.value = true
+}
+async function submitQuickSetup() {
+  const name = quickForm.value.name.trim()
+  const base_url = quickForm.value.base_url.trim()
+  const alias = quickForm.value.alias.trim()
+  if (!name || !base_url || !alias) {
+    error.value = '请填写源站名称、Emby 地址和路由别名'
+    return
+  }
+  await run(async () => {
+    const up = await api('upstreams', 'POST', { name, base_url, enabled: true, mode: 'proxy', allowed_cidrs: [], redirect_hosts: [] })
+    const route = await api('routes', 'POST', { alias, upstream_id: up.id, relay_id: quickForm.value.relay_id, enabled: true, rate_bps: 0, daily_quota: 0, max_concurrent: 100 })
+    const keyRes = await api(`routes/${route.id}/keys`, 'POST', { expires_at: quickForm.value.expiry_days > 0 ? Math.floor(Date.now() / 1000) + quickForm.value.expiry_days * 86400 : 0 })
+    const node = nodes.value.find(n => n.id === route.relay_id)
+    const fullUrl = `${(node?.endpoint || origin).replace(/\/$/, '')}/r/${route.alias}/${keyRes.access_key}/`
+    quickResult.value = { url: fullUrl, alias: route.alias, name }
+    notice.value = '已一键创建源站、路由并生成播放地址'
+    await refresh()
+  })
+}
+function parsePlayerFields(rawUrl: string) {
+  try {
+    const u = new URL(rawUrl)
+    const isHttps = u.protocol === 'https:'
+    return {
+      host: u.hostname,
+      path: u.pathname.replace(/\/+$/, '') || '/',
+      port: u.port || (isHttps ? '443' : '80'),
+      https: isHttps,
+      full: rawUrl
+    }
+  } catch {
+    return { host: '', path: rawUrl, port: '443', https: true, full: rawUrl }
+  }
+}
+const MB = 1024 * 1024
+const GB = 1024 * 1024 * 1024
 watch(modal,value=>{if(!value){edit.value.emby_username='';edit.value.emby_password=''}})
 const secret = ref(''), enrollment = ref<any>(null), totpURI = ref(''), totpSecret = ref(''), totpPassword = ref(''), totpCode = ref('')
 const currentPassword = ref(''), nextPassword = ref('')
@@ -89,8 +139,8 @@ async function refreshCurrent(){
 async function login(){await run(async()=>{const result=await api('auth/login','POST',{username:username.value,password:password.value,code:totpRequired.value?code.value:''});if(result.totp_required){totpRequired.value=true;return};resetLogin();if(result.role==='subscriber'){portalMode.value=true;return};me.value=await api('auth/me');await refresh()})}
 function resetLogin(){username.value='';password.value='';code.value='';totpRequired.value=false;error.value='';notice.value=''}
 async function logout(){await run(async()=>{await api('auth/logout','POST');me.value=null;resetLogin();secret.value='';importInfo.value=null;keyRoute.value=null;enrollment.value=null})}
-function open(type:string,row?:any){kind.value=type;edit.value=type==='upstream'?{name:'',base_url:'',enabled:true,mode:'proxy',allowed_cidrs:[],redirect_hosts:[],...row}:type==='route'?{alias:'',upstream_id:upstreams.value[0]?.id,relay_id:'',enabled:true,rate_bps:0,daily_quota:0,max_concurrent:100,...row}:{username:'',password:'',role:'operator',...row};if(type==='upstream'){edit.value.emby_username='';edit.value.emby_password='';edit.value.clear_credentials=false;edit.value.cidrs=(edit.value.allowed_cidrs??[]).join(', ');edit.value.hosts=(edit.value.redirect_hosts??[]).join(', ')};modal.value=true}
-async function save(){await run(async()=>{const data={...edit.value};if(kind.value==='upstream'){data.allowed_cidrs=data.cidrs.split(',').map((s:string)=>s.trim()).filter(Boolean);data.redirect_hosts=data.hosts.split(',').map((s:string)=>s.trim()).filter(Boolean);delete data.cidrs;delete data.hosts;delete data.has_credentials;if(data.id&&!data.emby_username)delete data.emby_username;if(data.id&&!data.emby_password)delete data.emby_password};const resource=kind.value==='upstream'?'upstreams':kind.value==='route'?'routes':'users';const id=data.id;delete data.id;delete data.totp_enabled;await api(resource+(id?'/'+id:''),id?'PATCH':'POST',data);modal.value=false;edit.value={};notice.value='配置已保存并生效';await refresh()})}
+function open(type:string,row?:any){kind.value=type;edit.value=type==='upstream'?{name:'',base_url:'',enabled:true,mode:'proxy',allowed_cidrs:[],redirect_hosts:[],...row}:type==='route'?{alias:'',upstream_id:upstreams.value[0]?.id,relay_id:'',enabled:true,rate_bps:0,daily_quota:0,max_concurrent:100,...row}:{username:'',password:'',role:'operator',...row};if(type==='upstream'){edit.value.emby_username='';edit.value.emby_password='';edit.value.clear_credentials=false;edit.value.cidrs=(edit.value.allowed_cidrs??[]).join(', ');edit.value.hosts=(edit.value.redirect_hosts??[]).join(', ')}else if(type==='route'){edit.value.rate_mbps=edit.value.rate_bps?Number((edit.value.rate_bps/MB).toFixed(2)):0;edit.value.quota_gb=edit.value.daily_quota?Number((edit.value.daily_quota/GB).toFixed(2)):0};modal.value=true}
+async function save(){await run(async()=>{const data={...edit.value};if(kind.value==='upstream'){data.allowed_cidrs=data.cidrs.split(',').map((s:string)=>s.trim()).filter(Boolean);data.redirect_hosts=data.hosts.split(',').map((s:string)=>s.trim()).filter(Boolean);delete data.cidrs;delete data.hosts;delete data.has_credentials;if(data.id&&!data.emby_username)delete data.emby_username;if(data.id&&!data.emby_password)delete data.emby_password}else if(kind.value==='route'){data.rate_bps=Math.max(0,Math.round(Number(data.rate_mbps||0)*MB));data.daily_quota=Math.max(0,Math.round(Number(data.quota_gb||0)*GB));delete data.rate_mbps;delete data.quota_gb};const resource=kind.value==='upstream'?'upstreams':kind.value==='route'?'routes':'users';const id=data.id;delete data.id;delete data.totp_enabled;await api(resource+(id?'/'+id:''),id?'PATCH':'POST',data);modal.value=false;edit.value={};notice.value='配置已保存并生效';await refresh()})}
 async function probe(u:Upstream){await run(async()=>{const result=await api('upstreams/'+u.id+'/health');notice.value=result.healthy?`${u.name} 连接正常 · ${result.latency_ms} ms`:`${u.name} 检查失败 · HTTP ${result.status_code||'不可达'}`})}
 async function remove(resource:string,id:string){if(!confirm('确认删除？关联路由请先解除。'))return;await run(async()=>{await api(resource+'/'+id,'DELETE');await refresh()})}
 async function toggleNode(n:Node){await run(async()=>{await api('relays/'+n.id,'PATCH',{enabled:!n.enabled});await refresh()})}
@@ -99,7 +149,11 @@ async function newKey(){await run(async()=>{const result=await api(`routes/${key
 async function revokeKey(id:string){importInfo.value=null;if(!confirm('撤销后使用该密钥的播放地址将失效，确认撤销？'))return;await run(async()=>{await api('access-keys/'+id,'DELETE');keys.value=await api(`routes/${keyRoute.value!.id}/keys`)})}
 function relayAddress(k:string){const route=keyRoute.value!;const node=nodes.value.find(n=>n.id===route.relay_id);return `${(node?.endpoint||origin).replace(/\/$/,'')}/r/${route.alias}/${k}/`}
 async function showImport(k:string){const route=keyRoute.value!;importInfo.value=null;await run(async()=>{const data=await api('upstreams/'+route.upstream_id+'/credentials','POST',{});if(keyRoute.value?.id===route.id)importInfo.value={...data,relay_url:relayAddress(k)}})}
-const importText=computed(()=>importInfo.value?`中转服务器地址：${importInfo.value.relay_url}\n源站地址：${importInfo.value.source_url}\n用户名：${importInfo.value.username}\n密码：${importInfo.value.password}`:'')
+const importText=computed(()=>{
+  if(!importInfo.value)return ''
+  const f=parsePlayerFields(importInfo.value.relay_url)
+  return `主机：${f.host}\n路径：${f.path}\n端口：${f.port}（${f.https?'HTTPS 开启':'HTTP'}）\n完整地址：${importInfo.value.relay_url}\n源站地址：${importInfo.value.source_url}\n用户名：${importInfo.value.username}\n密码：${importInfo.value.password}`
+})
 async function copy(v:string){await run(async()=>{await navigator.clipboard.writeText(v);notice.value='已复制'})}
 const shellQuote = (value:string) => "'" + value.replace(/'/g, "'\"'\"'") + "'"
 const agentInstallCommand = computed(()=>{
@@ -170,12 +224,21 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
       <div v-if="currentTabs.length>1" class="section-tabs" role="tablist" :aria-label="title"><button v-for="id in currentTabs" :key="id" type="button" role="tab" :aria-selected="page===id" :tabindex="page===id?0:-1" :class="{active:page===id}" @keydown="switchTab($event,id)" @click="page=id">{{nav.find(item=>item.id===id)?.label}}</button></div>
       <div v-if="admin && ['upstreams','routes','relays'].includes(page)" class="page-actions"><n-button v-if="['upstreams','routes'].includes(page)" type="primary" @click="open(page==='upstreams'?'upstream':'route')">＋ {{page==='upstreams'?'添加源站':'新建路由'}}</n-button><n-button v-else type="primary" @click="enroll">＋ 注册中转节点</n-button></div>
       <template v-if="page==='overview'">
+        <div v-if="admin" class="quick-banner">
+          <div>
+            <h3>{{!upstreams.length?'30 秒快速接入第一个 Emby 源站':'快速接入新的 Emby 源站'}}</h3>
+            <p>填完 Emby 地址并选好线路节点，自动完成「建源站 → 建路由 → 生成播放器地址」全流程。</p>
+          </div>
+          <div class="quick-banner-actions">
+            <n-button type="primary" @click="openQuickSetup">＋ 一键接入 Emby</n-button>
+            <n-button v-if="!nodes.length" quaternary @click="page='relays';enroll()">添加中转节点</n-button>
+          </div>
+        </div>
 
         <div class="stats dashboard-stats"><article class="metric-card metric-blue"><div class="metric-top"><span>已配置源站</span><i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6M7 10v4M17 10v4" /></svg></i></div><strong>{{upstreams.length}}<small>个</small></strong><p>管理员 {{adminUpstreams.length}} · 用户 {{userUpstreams.length}} · 已启用 {{upstreams.filter(u=>u.enabled).length}}</p></article><article class="metric-card metric-green"><div class="metric-top"><span>在线中转节点</span><i><UiIcon name="relays" /></i></div><strong>{{nodes.filter(online).length}}<small>/ {{nodes.length}}</small></strong><p>最近 60 秒内收到心跳</p></article><article class="metric-card metric-cyan"><div class="metric-top"><span>今日消耗流量</span><i><UiIcon name="traffic" /></i></div><strong class="stat-bytes">{{bytes(todayConsumption)}}</strong><p>UTC 自然日 · 接收 + 发送</p></article><article class="metric-card metric-amber"><div class="metric-top"><span>当前代理请求</span><i><UiIcon name="sessions" /></i></div><strong>{{overview.active_requests||0}}<small>路</small></strong><p>控制服务器实时连接</p></article><article class="metric-card metric-purple"><div class="metric-top"><span>累计消耗量</span><i><UiIcon name="overview" /></i></div><strong class="stat-bytes">{{bytes(totalConsumption)}}</strong><p>保留记录内 · 接收 + 发送</p></article></div>
         <div class="trend-heading"><div><h2>数据趋势</h2><p>按自然日统计；时间范围以服务端时区为准</p></div><div class="trend-filters"><span>站点</span><b>全部路由⌄</b><span>时间</span><b>14 天⌄</b></div></div>
         <div class="trend-grid"><section class="panel trend-card"><div class="panel-heading"><div><h3>双向消耗流量</h3><span>最近 14 个有数据的日期</span></div><strong>{{bytes(totalConsumption)}}</strong></div><div v-if="barData.length" class="chart chart-bars"><div v-for="[d,n] in barData" :key="d" class="bar-column"><div :style="{height:Math.max(5,150*n/Math.max(...barData.map(x=>x[1]),1))+'px'}"></div><small>{{d.slice(5)}}</small></div></div><div v-else class="empty"><div><UiIcon name="traffic" /></div><h4>等待第一段播放</h4><p>通过代理路由访问媒体后，这里将显示真实流量。</p></div></section><section class="panel trend-card"><div class="panel-heading"><div><h3>请求</h3><span>控制服务器累计请求</span></div><strong>{{overview.requests||0}} 次</strong></div><div class="request-summary"><UiIcon name="traffic" /><strong>{{overview.requests||0}}<small>累计请求</small></strong></div><small class="chart-caption">累计计数 · 暂无历史趋势数据</small></section><section class="panel trend-card"><div class="panel-heading"><div><h3>连接概况</h3><span>实时节点与路由状态</span></div><strong>{{routes.filter(r=>r.enabled).length}} 路由</strong></div><div class="health-list"><div><span class="health-dot green"></span><span>在线中转节点</span><b>{{nodes.filter(online).length}} / {{nodes.length}}</b></div><div><span class="health-dot blue"></span><span>启用源站</span><b>{{upstreams.filter(u=>u.enabled).length}} / {{upstreams.length}}</b></div><div><span class="health-dot amber"></span><span>当前代理请求</span><b>{{overview.active_requests||0}}</b></div></div></section></div>
         <div class="dashboard-bottom"><section class="panel status-summary"><div class="panel-heading"><h3>最近会话</h3><n-button text @click="page='sessions'">查看全部 →</n-button></div><n-data-table :columns="sessionColumns" :data="sessions.slice(0,4)" :bordered="false" class="session-summary" :table-layout="'fixed'" /></section><section class="panel status-summary"><div class="panel-heading"><h3>系统状态</h3><span class="pill">正常</span></div><div class="system-status-row"><span>诊断记录</span><b>{{diagnostics.length}} 条</b></div><div class="system-status-row"><span>配置版本</span><b>v{{overview.version||'—'}}</b></div><div class="system-status-row"><span>控制平面</span><b class="text-success">在线</b></div></section></div>
-        <div v-if="!upstreams.length" class="onboarding"><div><h3>从添加第一个 Emby 源站开始</h3><p>添加源站 → 创建代理路由 → 生成访问地址 → 使用播放器连接。</p></div><n-button v-if="admin" @click="page='upstreams';open('upstream')">添加源站 →</n-button></div>
       </template>
       <section v-if="page==='upstreams'" class="panel"><responsive-table :columns="upstreamColumns" :data="adminUpstreams" :bordered="false" /></section>
       <section v-if="page==='routes'" class="panel"><responsive-table :columns="routeColumns" :data="routes" :bordered="false" /></section>
@@ -193,21 +256,85 @@ onUnmounted(()=>{clearInterval(timer);window.removeEventListener(AUTH_EXPIRED_EV
       <GithubFooter />
     </main>
   </div>
+  <n-modal v-model:show="quickModal" preset="card" title="一键接入 Emby" class="edit-modal" :style="{width:'580px',maxWidth:'calc(100vw - 32px)'}">
+    <template v-if="!quickResult">
+      <p class="modal-lead">一步完成：创建 Emby 源站 → 绑定中转路由 → 生成永久播放器地址（适合个人自用；多人限流分发请使用「用户管理 → 访问账号与套餐」）。</p>
+      <n-form label-placement="top" @submit.prevent="submitQuickSetup">
+        <n-form-item label="显示名称"><n-input v-model:value="quickForm.name" placeholder="例如：Pro Emby / 家庭影库" /></n-form-item>
+        <n-form-item label="Emby 源站地址"><n-input v-model:value="quickForm.base_url" placeholder="https://emby.example.com 或 http://pro.emby.moe:80" /></n-form-item>
+        <n-form-item label="路由别名（用于组成播放路径）">
+          <div class="inline-field">
+            <n-input v-model:value="quickForm.alias" placeholder="emby-xxxx" />
+            <n-button @click="quickForm.alias=randomAlias()">随机</n-button>
+          </div>
+        </n-form-item>
+        <n-form-item label="分配中转线路"><n-select v-model:value="quickForm.relay_id" :options="[{label:'控制端本机中转',value:''},{label:'自动选择在线节点',value:'auto'},...nodes.map(n=>({label:n.name+(online(n)?'（在线）':'（离线）'),value:n.id}))]" /></n-form-item>
+        <Transition name="feedback"><n-alert v-if="error" type="error">{{error}}</n-alert></Transition>
+        <div class="modal-footer"><n-button @click="quickModal=false">取消</n-button><n-button type="primary" :loading="busy" @click="submitQuickSetup">一键创建并生成播放地址</n-button></div>
+      </n-form>
+    </template>
+    <template v-else-if="quickResult">
+      <n-alert type="success" style="margin-bottom:14px">「{{quickResult.name}}」已就绪！按下方字段填入 SenPlayer / Infuse / VidHub 即可直接播放：</n-alert>
+      <div class="player-fields">
+        <div class="pf-row"><span>主机</span><code>{{parsePlayerFields(quickResult.url).host}}</code><n-button size="tiny" @click="copy(parsePlayerFields(quickResult.url).host)">复制</n-button></div>
+        <div class="pf-row"><span>路径</span><code style="overflow-wrap:anywhere">{{parsePlayerFields(quickResult.url).path}}</code><n-button size="tiny" @click="copy(parsePlayerFields(quickResult.url).path)">复制</n-button></div>
+        <div class="pf-row"><span>端口 / 协议</span><code>{{parsePlayerFields(quickResult.url).port}} · {{parsePlayerFields(quickResult.url).https?'HTTPS 开启':'HTTP'}}</code><n-button size="tiny" @click="copy(quickResult.url)">复制完整 URL</n-button></div>
+      </div>
+      <div class="modal-footer" style="margin-top:16px"><n-button @click="openQuickSetup()">继续接入下一个</n-button><n-button type="primary" @click="quickModal=false">完成</n-button></div>
+    </template>
+  </n-modal>
   <n-modal v-model:show="modal" preset="card" :title="(edit.id?'编辑':'添加')+(kind==='upstream'?'源站':kind==='route'?'路由':'账户')" class="edit-modal" :style="{width:'560px',maxWidth:'calc(100vw - 32px)'}"><n-form label-placement="top" @submit.prevent="save">
-    <template v-if="kind==='upstream'"><n-form-item label="源站名称"><n-input v-model:value="edit.name" placeholder="例如：家庭 Emby" /></n-form-item><n-form-item label="Emby 地址"><n-input v-model:value="edit.base_url" placeholder="emby.example.com 或 https://emby.example.com:8920" /></n-form-item><p>支持粘贴域名、IP 或完整地址；保留已填协议和端口。未填协议默认 HTTPS，未填端口默认 HTTPS 443 / HTTP 80，保存时自动补全。</p><n-form-item label="Emby 用户名（可选）"><n-input v-model:value="edit.emby_username" autocomplete="off" placeholder="编辑时留空保留已保存用户名" /></n-form-item><n-form-item label="Emby 密码（可选，加密保存）"><n-input v-model:value="edit.emby_password" type="password" autocomplete="new-password" show-password-on="click" placeholder="编辑时留空保留已保存密码" /></n-form-item><p v-if="edit.has_credentials">已保存源站账号。订阅访问账号可使用该账号登录源站。</p><n-form-item v-if="edit.has_credentials" label="清除已保存的 Emby 账号密码"><n-switch v-model:value="edit.clear_credentials" /></n-form-item><n-form-item label="回源私网白名单（CIDR，逗号分隔）"><n-input v-model:value="edit.cidrs" placeholder="192.168.1.20/32" /></n-form-item></template>
-    <template v-if="kind==='route'"><n-form-item label="路由别名"><n-input v-model:value="edit.alias" placeholder="home-media" /></n-form-item><n-form-item label="Emby 源站"><n-select v-model:value="edit.upstream_id" :options="upstreams.map(u=>({label:u.name,value:u.id}))" /></n-form-item><n-form-item label="服务节点"><n-select v-model:value="edit.relay_id" :options="[{label:'本机中转',value:''},{label:'自动选择在线节点',value:'auto'},...nodes.map(n=>({label:n.name,value:n.id}))]" /></n-form-item><n-form-item label="路由共享速率上限（字节/秒，0 不限）"><n-input-number v-model:value="edit.rate_bps" :min="0" /></n-form-item><n-form-item label="每日发送配额（字节，0 不限）"><n-input-number v-model:value="edit.daily_quota" :min="0" /></n-form-item><n-form-item label="最大并发请求"><n-input-number v-model:value="edit.max_concurrent" :min="1" :max="10000" /></n-form-item></template>
+    <template v-if="kind==='upstream'">
+      <n-form-item label="源站名称"><n-input v-model:value="edit.name" placeholder="例如：家庭 Emby" /></n-form-item>
+      <n-form-item label="Emby 地址"><n-input v-model:value="edit.base_url" placeholder="emby.example.com 或 https://emby.example.com:8920" /></n-form-item>
+      <p class="form-tip">支持粘贴域名、IP 或完整地址；未填协议默认 HTTPS，保存时自动补全。</p>
+      <details class="advanced-box">
+        <summary>高级选项（源站账号、私网 CIDR 白名单）</summary>
+        <div class="advanced-body">
+          <n-form-item label="Emby 用户名（可选，供订阅模式代登录）"><n-input v-model:value="edit.emby_username" autocomplete="off" placeholder="编辑时留空保留已保存用户名" /></n-form-item>
+          <n-form-item label="Emby 密码（可选，加密保存）"><n-input v-model:value="edit.emby_password" type="password" autocomplete="new-password" show-password-on="click" placeholder="编辑时留空保留已保存密码" /></n-form-item>
+          <p v-if="edit.has_credentials" class="form-tip">已保存源站账号。订阅访问账号可使用该账号登录源站。</p>
+          <n-form-item v-if="edit.has_credentials" label="清除已保存的 Emby 账号密码"><n-switch v-model:value="edit.clear_credentials" /></n-form-item>
+          <n-form-item label="回源私网白名单（CIDR，逗号分隔）"><n-input v-model:value="edit.cidrs" placeholder="192.168.1.20/32" /></n-form-item>
+        </div>
+      </details>
+    </template>
+    <template v-if="kind==='route'">
+      <n-form-item label="路由别名"><n-input v-model:value="edit.alias" placeholder="home-media" /></n-form-item>
+      <n-form-item label="Emby 源站"><n-select v-model:value="edit.upstream_id" :options="upstreams.map(u=>({label:u.name,value:u.id}))" /></n-form-item>
+      <n-form-item label="服务节点（分配线路）"><n-select v-model:value="edit.relay_id" :options="[{label:'控制端本机中转',value:''},{label:'自动选择在线节点',value:'auto'},...nodes.map(n=>({label:n.name+(online(n)?'（在线）':'（离线）'),value:n.id}))]" /></n-form-item>
+      <details class="advanced-box" :open="!!(edit.rate_mbps||edit.quota_gb||(edit.max_concurrent&&edit.max_concurrent!==100))">
+        <summary>高级选项（限速、每日配额、最大并发）</summary>
+        <div class="advanced-body">
+          <n-form-item label="路由共享速率上限（MB/s，0 不限）">
+            <div class="unit-input">
+              <n-input-number v-model:value="edit.rate_mbps" :min="0" :step="1" style="flex:1"><template #suffix>MB/s</template></n-input-number>
+              <div class="preset-chips"><button type="button" @click="edit.rate_mbps=0">不限</button><button type="button" @click="edit.rate_mbps=10">10</button><button type="button" @click="edit.rate_mbps=30">30</button><button type="button" @click="edit.rate_mbps=50">50</button></div>
+            </div>
+          </n-form-item>
+          <n-form-item label="每日发送配额（GB，0 不限）">
+            <div class="unit-input">
+              <n-input-number v-model:value="edit.quota_gb" :min="0" :step="10" style="flex:1"><template #suffix>GB</template></n-input-number>
+              <div class="preset-chips"><button type="button" @click="edit.quota_gb=0">不限</button><button type="button" @click="edit.quota_gb=50">50G</button><button type="button" @click="edit.quota_gb=100">100G</button><button type="button" @click="edit.quota_gb=500">500G</button></div>
+            </div>
+          </n-form-item>
+          <n-form-item label="最大并发请求"><n-input-number v-model:value="edit.max_concurrent" :min="1" :max="10000" /></n-form-item>
+        </div>
+      </details>
+    </template>
     <template v-if="kind==='user'"><n-form-item label="用户名"><n-input v-model:value="edit.username" /></n-form-item><n-form-item :label="edit.id?'密码（8–72 字节，留空则不修改）':'密码（8–72 字节）'"><n-input v-model:value="edit.password" type="password" autocomplete="new-password" :placeholder="edit.id?'留空则不修改':''" /></n-form-item><n-form-item label="角色"><n-select v-model:value="edit.role" :options="[{label:'管理员',value:'admin'},{label:'只读操作员',value:'operator'}]" /></n-form-item></template>
     <n-form-item v-if="kind!=='user'" label="启用"><n-switch v-model:value="edit.enabled" /></n-form-item><Transition name="feedback"><n-alert v-if="error" type="error">{{error}}</n-alert></Transition><div class="modal-footer"><n-button @click="modal=false">取消</n-button><n-button type="primary" :loading="busy" @click="save">保存配置</n-button></div>
   </n-form></n-modal>
-  <n-modal :show="!!keyRoute" @update:show="v=>{if(!v){keyRoute=null;secret='';importInfo=null}}" preset="card" title="代理访问地址" :style="{width:'620px',maxWidth:'calc(100vw - 32px)'}"><p>路由：{{keyRoute?.alias}}。新地址加密保存，管理员可再次查看。旧版密钥只存摘要，无法恢复地址。轮换时先生成新密钥，再撤销旧密钥。</p><div class="key-create"><n-input-number v-model:value="keyExpiry" :min="0" :max="3650"><template #suffix>天有效 · 0 永久</template></n-input-number><n-button type="primary" @click="newKey">生成地址</n-button></div><div v-if="secret" class="secret-box"><code>{{secret}}</code><n-button size="small" @click="copy(secret)">复制地址</n-button></div><section v-if="importInfo" class="panel"><h3>播放器导入信息</h3><p>包含明文密码和访问密钥，请只分享给账号使用者。</p><ImportDetails :text="importText" /><n-button @click="importInfo=null">隐藏</n-button></section><div v-for="k in keys" :key="k.id" class="key-row"><div><code>{{k.id.slice(0,12)}}</code><div v-if="k.access_key"><code style="overflow-wrap:anywhere">{{relayAddress(k.access_key)}}</code><n-button @click="copy(relayAddress(k.access_key))">复制地址</n-button><n-button type="primary" secondary @click="showImport(k.access_key)" :disabled="!!k.account_id||!k.enabled||(k.expires_at>0&&k.expires_at<Date.now()/1000)">一键展示导入信息</n-button><small v-if="k.account_id">订阅地址：请到“访问账号与套餐”查看用户导入信息，不要分享真实源站账号。</small></div><small v-else>旧版密钥无法恢复完整地址，请重新生成</small><small>到期：{{k.expires_at?date(k.expires_at):'永不过期'}}</small></div><n-button size="small" type="error" quaternary @click="revokeKey(k.id)">撤销</n-button></div><Transition name="feedback"><n-alert v-if="error" type="error">{{error}}</n-alert></Transition></n-modal>
-  <n-modal :show="!!enrollment" @update:show="v=>{if(!v)enrollment=null}" preset="card" title="注册中转节点" :style="{width:'720px',maxWidth:'calc(100vw - 32px)'}">
-    <p>在 B 的 Debian / Ubuntu 服务器执行命令，按提示输入节点域名与名称。需已安装 Docker Compose v2；默认部署到 /opt/embyrelay-agent。</p>
-    <n-alert type="info">宿主机 Nginx + Certbot：自动检查反代、申请并续签证书；Agent 默认使用 host 网络。</n-alert>
-    <p style="margin-top:16px">请先将节点域名解析到 B。令牌十分钟内有效且只能使用一次；命令含注册令牌，请勿分享。下载镜像耗时过长时，可重新生成令牌后重试。</p>
+  <n-modal :show="!!keyRoute" @update:show="v=>{if(!v){keyRoute=null;secret='';importInfo=null}}" preset="card" title="代理访问地址（个人自用直通）" :style="{width:'640px',maxWidth:'calc(100vw - 32px)'}"><p class="modal-lead">路由：<b>{{keyRoute?.alias}}</b>。适合个人播放器直接连接；如需给多人分发并按人限流，请前往「用户管理 → 访问账号与套餐」。</p><div class="key-create"><n-input-number v-model:value="keyExpiry" :min="0" :max="3650"><template #suffix>天有效 · 0 永久</template></n-input-number><n-button type="primary" @click="newKey">生成地址</n-button></div><div v-if="secret" class="player-fields" style="margin:12px 0"><div class="pf-row"><span>主机</span><code>{{parsePlayerFields(secret).host}}</code><n-button size="tiny" @click="copy(parsePlayerFields(secret).host)">复制</n-button></div><div class="pf-row"><span>路径</span><code style="overflow-wrap:anywhere">{{parsePlayerFields(secret).path}}</code><n-button size="tiny" @click="copy(parsePlayerFields(secret).path)">复制</n-button></div><div class="pf-row"><span>端口 / 协议</span><code>{{parsePlayerFields(secret).port}} · {{parsePlayerFields(secret).https?'HTTPS 开启':'HTTP'}}</code><n-button size="tiny" type="primary" secondary @click="copy(secret)">复制完整 URL</n-button></div></div><section v-if="importInfo" class="panel"><h3>播放器导入信息</h3><p>包含明文密码和访问密钥，请只分享给账号使用者。</p><ImportDetails :text="importText" /><n-button @click="importInfo=null">隐藏</n-button></section><div v-for="k in keys" :key="k.id" class="key-row"><div><code>{{k.id.slice(0,12)}}</code><div v-if="k.access_key"><code style="overflow-wrap:anywhere">{{relayAddress(k.access_key)}}</code><div class="key-btn-row"><n-button size="small" @click="copy(parsePlayerFields(relayAddress(k.access_key)).path)">复制路径</n-button><n-button size="small" @click="copy(relayAddress(k.access_key))">复制完整 URL</n-button><n-button size="small" type="primary" secondary @click="showImport(k.access_key)" :disabled="!!k.account_id||!k.enabled||(k.expires_at>0&&k.expires_at<Date.now()/1000)">展示导入信息</n-button></div><small v-if="k.account_id">订阅地址：请到“访问账号与套餐”查看用户导入信息，不要分享真实源站账号。</small></div><small v-else>旧版密钥无法恢复完整地址，请重新生成</small><small>到期：{{k.expires_at?date(k.expires_at):'永不过期'}}</small></div><n-button size="small" type="error" quaternary @click="revokeKey(k.id)">撤销</n-button></div><Transition name="feedback"><n-alert v-if="error" type="error">{{error}}</n-alert></Transition></n-modal>
+  <n-modal :show="!!enrollment" @update:show="v=>{if(!v)enrollment=null}" preset="card" title="注册中转节点（3 步接入新线路）" :style="{width:'720px',maxWidth:'calc(100vw - 32px)'}">
+    <ol class="enroll-steps">
+      <li><b>准备域名</b>：将新线路的域名解析到目标 Debian / Ubuntu 服务器（需已安装 Docker Compose v2）。</li>
+      <li><b>执行一键部署</b>：在目标服务器上粘贴下方命令，按提示输入节点域名与名称（自动配 Nginx + HTTPS 证书；令牌 10 分钟内单次有效）。</li>
+      <li><b>分配给 Emby</b>：节点列表显示「在线」后，去「中转配置 → 代理路由」里把对应 Emby 切换到该节点即可。</li>
+    </ol>
     <div class="agent-install-command"><pre>{{agentInstallCommand}}</pre><n-button type="primary" @click="copy(agentInstallCommand)">复制部署命令</n-button></div>
-    <p style="margin-top:16px">注册成功后，在代理路由中选择 B。已有部署重复执行时保留节点配置与数据，检查 HTTPS 反代并更新镜像。</p>
-    <details><summary>手动部署配置</summary><div class="secret-box"><code>RELAY_ENROLL_TOKEN={{enrollment?.token}}<br>RELAY_SERVER_KEY={{enrollment?.server_key}}<br>RELAY_CONTROL_URL={{origin}}</code><n-button size="small" @click="copy(`RELAY_ENROLL_TOKEN=${enrollment.token}\nRELAY_SERVER_KEY=${enrollment.server_key}\nRELAY_CONTROL_URL=${origin}`)">复制配置</n-button></div></details>
-    <n-alert v-if="!origin.startsWith('https://')" type="warning" style="margin-top:16px">当前面板为 HTTP，请在部署命令中将控制端地址改为 A 的公网 HTTPS 地址。</n-alert>
+    <details class="advanced-box" style="margin-top:14px"><summary>手动部署配置</summary><div class="secret-box"><code>RELAY_ENROLL_TOKEN={{enrollment?.token}}<br>RELAY_SERVER_KEY={{enrollment?.server_key}}<br>RELAY_CONTROL_URL={{origin}}</code><n-button size="small" @click="copy(`RELAY_ENROLL_TOKEN=${enrollment.token}\nRELAY_SERVER_KEY=${enrollment.server_key}\nRELAY_CONTROL_URL=${origin}`)">复制配置</n-button></div></details>
+    <n-alert v-if="!origin.startsWith('https://')" type="warning" style="margin-top:16px">当前面板为 HTTP，请在部署命令中将控制端地址改为控制服务器的公网 HTTPS 地址。</n-alert>
     <Transition name="feedback"><n-alert v-if="error" type="error" style="margin-top:16px">{{error}}</n-alert></Transition>
   </n-modal>
 <n-drawer :show="!!selectedDiagnostic" @update:show="v=>{if(!v)selectedDiagnostic=null}" placement="right" class="diagnostic-drawer" :width="640">

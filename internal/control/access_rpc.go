@@ -94,31 +94,77 @@ func (a *App) accessCommand(ctx context.Context, node string, in AccessCommand) 
 	if in.PublicImage && (in.Token != "" || in.Stream || !subscriptionImagePath.MatchString(in.Target) || (in.Action != "begin" && in.Action != "check" && in.Action != "charge" && in.Action != "pace" && in.Action != "finish")) {
 		return denied("无效的公开图片授权请求")
 	}
-	c, err := get[AccessAccount](a.Store, "access_account", in.AccountID)
-	if err != nil {
-		return denied("访问账号不存在")
+	var key Key
+	var route Route
+	var up Upstream
+	var err error
+	if st := a.state.Load(); st != nil {
+		var ok bool
+		if key, ok = st.keysByID[in.KeyID]; !ok {
+			key, err = get[Key](a.Store, "key", in.KeyID)
+		}
+		if err == nil {
+			if route, ok = st.routesByID[key.RouteID]; !ok {
+				route, err = get[Route](a.Store, "route", key.RouteID)
+			}
+		}
+		if err == nil {
+			if up, ok = st.upstreamsByID[route.UpstreamID]; !ok {
+				up, err = get[Upstream](a.Store, "upstream", route.UpstreamID)
+			}
+		}
+	} else {
+		key, err = get[Key](a.Store, "key", in.KeyID)
+		if err == nil {
+			route, err = get[Route](a.Store, "route", key.RouteID)
+		}
+		if err == nil {
+			up, err = get[Upstream](a.Store, "upstream", route.UpstreamID)
+		}
 	}
-	key, err := get[Key](a.Store, "key", in.KeyID)
-	if err != nil || key.AccountID != c.ID || !key.Enabled || key.ExpiresAt > 0 && time.Now().Unix() >= key.ExpiresAt {
+	if err != nil {
+		// Re-run ordered checks to preserve exact error messages on missing records.
+		if _, e := get[AccessAccount](a.Store, "access_account", in.AccountID); e != nil {
+			return denied("访问账号不存在")
+		}
+		if key, err = get[Key](a.Store, "key", in.KeyID); err != nil {
+			return denied("访问地址已失效")
+		}
+		if route, err = get[Route](a.Store, "route", key.RouteID); err != nil {
+			return denied("路由不可用")
+		}
+		if up, err = get[Upstream](a.Store, "upstream", route.UpstreamID); err != nil {
+			return denied("源站不可用")
+		}
+	}
+	if key.AccountID != in.AccountID || !key.Enabled || (key.ExpiresAt > 0 && time.Now().Unix() >= key.ExpiresAt) {
 		return denied("访问地址已失效")
 	}
-	route, err := get[Route](a.Store, "route", key.RouteID)
-	if err != nil || !route.Enabled || (route.OwnerAccountID != "" && route.OwnerAccountID != c.ID) || (node != "local" && route.RelayID != "auto" && route.RelayID != node) {
+	if !route.Enabled || (route.OwnerAccountID != "" && route.OwnerAccountID != in.AccountID) || (node != "local" && route.RelayID != "auto" && route.RelayID != node) {
 		return denied("路由不可用")
 	}
-	up, err := get[Upstream](a.Store, "upstream", route.UpstreamID)
-	if err != nil || !up.Enabled {
+	if !up.Enabled {
 		return denied("源站不可用")
 	}
 	if in.Action == "login" {
+		c, err := get[AccessAccount](a.Store, "access_account", in.AccountID)
+		if err != nil {
+			return denied("访问账号不存在")
+		}
 		return a.accessLogin(ctx, c, in)
 	}
 	defer a.lockAccount(in.AccountID)()
 	if in.Action == "begin" {
 		// Cross-account garbage collection stays outside account transactions so
-		// concurrent accounts never contend for the same expired rows.
+		// concurrent accounts never contend for the same expired rows, and is
+		// throttled so bursts of begin RPCs do not serialize on a global DELETE.
 		a.pruneMu.Lock()
-		_, err = a.Store.DB.ExecContext(ctx, "DELETE FROM access_leases WHERE expires_at<=?", time.Now().Add(-accessSettlementGrace).Unix())
+		if time.Since(a.lastLeasePrune) >= 10*time.Second {
+			_, err = a.Store.DB.ExecContext(ctx, "DELETE FROM access_leases WHERE expires_at<=?", time.Now().Add(-accessSettlementGrace).Unix())
+			if err == nil {
+				a.lastLeasePrune = time.Now()
+			}
+		}
 		a.pruneMu.Unlock()
 		if err != nil {
 			return denied("会话清理失败")
@@ -129,7 +175,7 @@ func (a *App) accessCommand(ctx context.Context, node string, in AccessCommand) 
 		return denied("订阅服务不可用")
 	}
 	defer tx.Rollback()
-	c, err = loadAccount(tx, in.AccountID)
+	c, err := loadAccount(tx, in.AccountID)
 	if err != nil {
 		return denied("访问账号不存在")
 	}
