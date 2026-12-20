@@ -274,3 +274,36 @@ nav i{font-size:18px}.sidebar-bottom{padding:22px 12px 14px;font-size:12px}.side
 .seg-pills button{border:0;background:transparent;color:var(--muted);font-size:12px;padding:4px 10px;border-radius:999px;cursor:pointer;white-space:nowrap}
 .seg-pills button.active{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .diagnostics-controls{flex-wrap:wrap}
+
+/* === Vioran-style centered server-rack login page === */
+.v-login-wrap{position:relative;isolation:isolate;overflow:hidden;min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);place-items:start center;padding:max(72px,20vh) 18px 48px;background:var(--bg)}
+.v-login-theme{position:fixed;top:20px;right:22px;z-index:5;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:7px 14px;font-size:12px;font-weight:500;cursor:pointer;transition:.15s}
+.v-login-theme:hover{color:var(--text);border-color:var(--accent)}
+.v-login-room{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.v-room-racks{position:absolute;inset:-8px 0 0;display:flex;justify-content:center;gap:18px;-webkit-mask:radial-gradient(ellipse 62% 75% at 50% 34%,#000 22%,transparent 86%);mask:radial-gradient(ellipse 62% 75% at 50% 34%,#000 22%,transparent 86%)}
+.v-room-rack{flex:none;width:132px;display:flex;flex-direction:column;gap:4px;padding:6px 11px;background:linear-gradient(90deg,rgba(128,128,128,.09) 0 9px,transparent 9px calc(100% - 9px),rgba(128,128,128,.09) calc(100% - 9px))}
+.v-room-unit{position:relative;flex:none;height:22px;border-radius:3px;background:rgba(128,128,128,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.v-room-unit.u2{height:48px}
+.v-room-unit.blank{background:transparent;box-shadow:none}
+.v-room-led{position:absolute;left:9px;top:9px;width:4px;height:4px;border-radius:50%;display:block}
+.v-room-led.green{background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.75);opacity:.72}
+.v-room-led.amber{background:#f59e0b;box-shadow:0 0 5px rgba(245,158,11,.65);opacity:.55}
+.v-room-led.blink{animation:v-led-pulse var(--d,3s) ease-in-out infinite}
+@keyframes v-led-pulse{0%,100%{opacity:.25}50%{opacity:.95}}
+:root[data-theme="light"] .v-room-rack{background:linear-gradient(90deg,rgba(15,23,42,.05) 0 9px,transparent 9px calc(100% - 9px),rgba(15,23,42,.05) calc(100% - 9px))}
+:root[data-theme="light"] .v-room-unit{background:rgba(15,23,42,.045);box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
+.v-login-card{position:relative;z-index:1;width:100%;max-width:420px;padding:34px 34px 28px;display:grid;gap:16px;border-radius:16px;border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 44px -20px rgba(0,0,0,.35);--s:var(--v-rivet) 0 1.4px,transparent 2.4px;background:radial-gradient(circle at 11px 11px,var(--s)),radial-gradient(circle at calc(100% - 11px) 11px,var(--s)),radial-gradient(circle at 11px calc(100% - 11px),var(--s)),radial-gradient(circle at calc(100% - 11px) calc(100% - 11px),var(--s)),var(--card)}
+.v-login-brand{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+.v-login-mark{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--line);background:rgba(128,128,128,.08);flex-shrink:0}
+.v-login-name{font-size:18px;font-weight:750;letter-spacing:-.01em;color:var(--text);line-height:1.15}
+.v-login-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.v-login-field{display:grid;gap:6px}
+.v-login-label{font-size:12px;font-weight:600;color:var(--muted)}
+.v-login-label small{font-weight:400;margin-left:6px}
+.v-login-btn{width:100%;height:46px;margin-top:4px;border-radius:11px;border:1px solid rgba(255,255,255,.12);background:linear-gradient(180deg,#272b30,#181b1e);color:#fff;font-size:15px;font-weight:650;letter-spacing:.12em;cursor:pointer;transition:.15s}
+:root[data-theme="dark"] .v-login-btn{background:linear-gradient(180deg,#f3f4f6,#d1d5db);color:#111315;border-color:rgba(255,255,255,.25)}
+.v-login-btn:hover:not(:disabled){filter:brightness(1.06)}
+.v-login-btn:active:not(:disabled){transform:scale(.99)}
+.v-login-btn:disabled{opacity:.65;cursor:wait}
+.v-login-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+@media(max-width:480px){.v-login-card{padding:26px 22px 22px;gap:14px}}
